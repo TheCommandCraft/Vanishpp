@@ -202,5 +202,43 @@ module.exports = [
       } finally { removeTeams(t); }
     },
   },
+  {
+    name: 'tab list: with tab-prefix blank, staff see the real team name in tab without [V], while the [V] nametag prefix stays above the head',
+    async run(t) {
+      const [v, s] = await t.bots(2);
+      await t.op(s);
+      const staff = clientTeams(t, s);
+      // The display name the staff client really has for v, from the raw packets (mineflayer fills in the plain name
+      // when none is sent, which hides the difference). null = none: the client draws the name from the team.
+      let display = null;
+      const vId = v.player.uuid;
+      t.listen(s, 'player_info', p => {
+        if (!p.action?.update_display_name) return;
+        for (const e of p.data || []) if (e.uuid === vId) display = e.displayName ?? null;
+      });
+      // What the vanilla client draws in tab (PlayerTabOverlay#getNameForDisplay): the display name if there is one,
+      // otherwise the name formatted by its team (team prefix + name + suffix).
+      const text = c => require('prismarine-chat')(s.registry).fromNotch(c).toString();
+      const tabText = () => {
+        if (display != null) return text(display);
+        const team = staff.teamOf[v.username];
+        return team ? `${staff.prefix[team] || ''} ${v.username}` : v.username;
+      };
+      const setTab = (value, echo) => t.ask(`vconfig vanish-appearance tab-prefix ${value} --confirm`, new RegExp(`updated vanish-appearance\\.tab-prefix to ${echo}`), 5000);
+      await setupTeams(t, [v.username]);
+      await setTab('""', '\\s*$');
+      try {
+        await t.until(() => staff.teamOf[v.username] === RED, 3000, `control: staff client has ${v.username} on ${RED}`);
+        t.check(/R-/.test(tabText()) && !/\[V/.test(tabText()), `control: before vanishing the tab shows the team prefix: ${tabText()}`);
+        await t.vanish(v);
+        await t.until(() => staff.tagged(v.username), 3000, 'control: staff client shows the [V] nametag prefix');
+        await t.wait(500);
+        t.check(!/\[V(ANISHED)?\]/.test(tabText()), `staff tab shows a prefix although tab-prefix is blank: ${tabText()}`);
+        t.check(/R-/.test(tabText()) && tabText().includes(v.username), `staff tab lost the real team name: ${tabText()}`);
+        await t.vanish(v, false);
+        await t.until(() => display == null || (!/\[V/.test(tabText()) && /R-/.test(tabText())), 3000, `the tab name to be the plain team name after unvanishing: ${tabText()}`);
+      } finally { await setTab('"&7[VANISHED] "', '\\[VANISHED\\]'); removeTeams(t); }
+    },
+  },
 ];
 module.exports.clientTeams = clientTeams;

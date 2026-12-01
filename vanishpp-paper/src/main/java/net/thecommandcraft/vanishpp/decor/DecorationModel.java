@@ -16,7 +16,9 @@ import java.util.*;
  *   <li>{@link State#NORMAL}: everything passes; after a vanished state ends the client gets the real team back.</li>
  * </ul>
  * Tab names work the same way: a decorated subject's display name gets the tab prefix in front of whatever name the
- * server or another plugin sends, and the plain name comes back when the decoration ends.
+ * server or another plugin sends (or of the name as their real team would show it), and the original comes back when
+ * the decoration ends. A tagged subject without a display name always gets one, so the [V] of the private team never
+ * shows in tab.
  *
  * <p>The client rules this keeps intact (vanilla {@code Scoreboard}): joining a team leaves the previous one, and
  * removing a player from a team they are not on throws, so leave packets only go out for real members.
@@ -54,8 +56,14 @@ public final class DecorationModel<P, C> {
         String privateTeam(String entry);
         /** The real team's parameters with the [V] prefix in front; {@code real} null means no team. */
         P tag(P real);
-        /** The tab prefix in front of {@code display}; {@code display} null means the plain name of {@code subject}. */
-        C decorate(C display, UUID subject);
+        /**
+         * The tab name this viewer gets for a decorated subject: the tab prefix (if any) in front of {@code display}.
+         * {@code display} null means the name as the client would draw it from {@code realTeam} (prefix, name, suffix,
+         * color); {@code realTeam} null means no team.
+         */
+        C decorate(C display, UUID subject, P realTeam);
+        /** The team entry name of an online subject, or null. */
+        String entryOf(UUID subject);
         /** Whether two team parameter sets look the same on a client. */
         boolean sameParams(P a, P b);
     }
@@ -168,8 +176,9 @@ public final class DecorationModel<P, C> {
     /** A display name the server or another plugin sends for this subject. Returns the display name to send instead. */
     public synchronized C onDisplay(UUID subject, C display) {
         intendedDisplay.put(subject, display);
-        if (env.tabDecorated(subject)) {
-            C out = env.decorate(display, subject);
+        String entry = env.entryOf(subject);
+        if (decorates(subject, entry, display)) {
+            C out = env.decorate(display, subject, realParams(entry));
             decorated.add(subject);
             sentDisplay.put(subject, out);
             return out;
@@ -233,9 +242,9 @@ public final class DecorationModel<P, C> {
             // Tab name.
             UUID id = s.id();
             if (!listed.contains(id)) continue;
-            boolean decorate = env.tabDecorated(id);
             C base = intendedDisplay.get(id);
-            C want = decorate ? env.decorate(base, id) : base;
+            boolean decorate = decorates(id, entry, base);
+            C want = decorate ? env.decorate(base, id, realParams(entry)) : base;
             boolean changed = decorate != decorated.contains(id) || !Objects.equals(want, sentDisplay.get(id));
             if (changed) {
                 if (decorate) decorated.add(id); else decorated.remove(id);
@@ -275,6 +284,22 @@ public final class DecorationModel<P, C> {
             out.add(new DisplayOp<>(id, intendedDisplay.get(id)));
         }
         return out;
+    }
+
+    /**
+     * Whether this viewer gets an edited tab name for the subject: when the tab prefix applies, and also when the
+     * subject is tagged and has no display name of its own. The vanilla client draws such a tab entry from the team
+     * (prefix + name + suffix), which would show the [V] nametag prefix of the private team in tab, even with a blank
+     * tab prefix. So the tab name is sent explicitly, built from the real team.
+     */
+    private boolean decorates(UUID subject, String entry, C display) {
+        if (env.tabDecorated(subject)) return true;
+        return display == null && entry != null && env.stateOf(entry) == State.TAGGED;
+    }
+
+    private P realParams(String entry) {
+        String team = entry == null ? null : intended.get(entry);
+        return team == null || !clientTeams.contains(team) ? null : params.get(team);
     }
 
     private void dropPrivate(String entry, List<Object> out) {

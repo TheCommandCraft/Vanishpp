@@ -23,7 +23,11 @@ class DecorationModelTest {
             public boolean tabDecorated(UUID subject) { return tabDecorated.contains(subject); }
             public String privateTeam(String entry) { return "vanishpp." + entry; }
             public String tag(String real) { return "[V]" + (real == null ? "" : real); }
-            public String decorate(String display, UUID subject) { return "[VANISHED]" + (display == null ? "V" : display); }
+            // Like the real one: the tab prefix only when it applies, in front of the name or the team-formatted name.
+            public String decorate(String display, UUID subject, String real) {
+                return (tabDecorated.contains(subject) ? "[VANISHED]" : "") + (display != null ? display : (real == null ? "" : real) + "V");
+            }
+            public String entryOf(UUID subject) { return subject.equals(vId) ? "V" : null; }
             public boolean sameParams(String a, String b) { return Objects.equals(a, b); }
         });
     }
@@ -109,6 +113,33 @@ class DecorationModelTest {
         assertTrue(model.refresh(online).isEmpty());
         tabDecorated.remove(vId);
         assertEquals(List.of(new DisplayOp<>(vId, "Other")), model.refresh(online), "the plugin's name comes back unchanged");
+    }
+
+    @Test
+    void aTaggedPlayerWithoutTabNameNeverShowsTheNametagPrefixInTab() {
+        // The vanilla client draws a tab entry without display name from the team: the private [V] team would show.
+        model.onTeamPacket(op("red", ADD, "R-", "V"));
+        model.onListed(vId);
+        model.onDisplay(vId, null);
+        states.put("V", State.TAGGED); // nametag prefix set, tab prefix blank (not tabDecorated)
+        List<Object> out = model.refresh(online);
+        assertTrue(out.contains(new DisplayOp<>(vId, "R-V")), "the tab name is the real team's, without [V]: " + out);
+        assertEquals("R-V", model.onDisplay(vId, null), "a new null name from the server is replaced too");
+        model.onTeamPacket(op("red", CHANGE, "Q-"));
+        assertTrue(model.refresh(online).contains(new DisplayOp<>(vId, "Q-V")), "follows a team prefix change");
+        assertEquals("Custom", model.onDisplay(vId, "Custom"), "a plugin's own tab name already hides the team, so it passes");
+        assertEquals("Q-V", model.onDisplay(vId, null), "and the team-formatted name comes back when it is reset");
+        states.put("V", State.NORMAL);
+        assertTrue(model.refresh(online).contains(new DisplayOp<String>(vId, null)), "the client draws from the real team again");
+    }
+
+    @Test
+    void withATabPrefixTheRealTeamPrefixStaysInTab() {
+        model.onTeamPacket(op("red", ADD, "R-", "V"));
+        model.onListed(vId);
+        states.put("V", State.TAGGED);
+        tabDecorated.add(vId);
+        assertTrue(model.refresh(online).contains(new DisplayOp<>(vId, "[VANISHED]R-V")));
     }
 
     @Test

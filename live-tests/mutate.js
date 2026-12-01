@@ -43,6 +43,7 @@ for (const e of edits) {
 fs.writeFileSync(path.join(work, 'vanishpp-paper/src/main/java/net/thecommandcraft/vanishpp/LiveTestMutant.java'), switchClass);
 
 const build = spawnSync(opt('mvn', 'mvn'), ['-B', '-q', '-DskipTests', 'package', '-pl', 'vanishpp-paper', '-am'], { cwd: work, encoding: 'utf8' });
+if (build.error) fail(`mutant build could not start ${opt('mvn', 'mvn')}: ${build.error.message} (set MVN=)`);
 if (build.status !== 0) fail('mutant build failed:\n' + (build.stdout + build.stderr).split('\n').filter(l => /ERROR/.test(l)).slice(0, 15).join('\n'));
 const dir = path.join(work, 'vanishpp-paper', 'target');
 const jar = fs.readdirSync(dir).find(f => /^vanishpp-.*\.jar$/.test(f) && !f.startsWith('original-'));

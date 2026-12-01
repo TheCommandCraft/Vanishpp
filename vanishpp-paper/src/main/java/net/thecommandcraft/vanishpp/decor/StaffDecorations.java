@@ -288,18 +288,24 @@ public final class StaffDecorations {
         }
 
         @Override
-        public Object decorate(Object display, UUID subject) {
+        public Object decorate(Object display, UUID subject, Object realTeam) {
             try {
                 Component base;
                 if (display != null) base = nms.adventure(display);
                 else {
-                    Player p = Bukkit.getPlayer(subject);
-                    base = Component.text(p == null ? "" : p.getName());
+                    String name = entryOf(subject);
+                    base = nms.teamName(realTeam, name == null ? "" : name);
                 }
-                return nms.vanilla(Component.text().append(tab).append(base).build());
+                return nms.vanilla(Component.empty().equals(tab) ? base : Component.text().append(tab).append(base).build());
             } catch (ReflectiveOperationException e) {
                 throw new IllegalStateException(e);
             }
+        }
+
+        @Override
+        public String entryOf(UUID subject) {
+            Player p = Bukkit.getPlayer(subject);
+            return p == null ? null : p.getName();
         }
 
         @Override

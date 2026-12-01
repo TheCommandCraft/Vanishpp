@@ -23,6 +23,8 @@ const mutants = [
   { id: 'scoreboard-bypass-perm', what: 'the old opt-out permission (which "*" grants) stops the board again', tests: ['scoreboard: a player with every permission'] },
   { id: 'scoreboard-forget-off', what: 'the /vsb off choice is forgotten', tests: ['scoreboard: turning it off'] },
   { id: 'scoreboard-main-board', what: "closing the vanish scoreboard switches to the server's main board instead of the player's own", tests: ['scoreboard:'] },
+  { id: 'blank-tab-shows-team-tag', what: 'with tab-prefix blank, tab falls back to the [V] nametag team', tests: ['tab-prefix blank'] },
+  { id: 'tab-name-plain', what: 'the tab name of a vanished player drops their team prefix', tests: ['tab-prefix blank'] },
   { id: 'everyone-sees', what: 'every player is allowed to see vanished players', tests: ['disappears from the world', 'does not see a vanished player'] },
   { id: 'staff-blind', what: 'staff can no longer see vanished players', tests: ['staff with vanishpp.see'] },
   { id: 'fake-messages', what: 'fake join/quit messages are never sent', tests: ['fake quit and fake join'] },
@@ -95,6 +97,10 @@ const edits = [
     replace: `        player.setMetadata("vanished", new FixedMetadataValue(this, true));\n        refreshDecorations();\n`
       + `        if (${on('team-server-change')}) { var lt = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(player.getName()); if (lt != null) lt.removeEntry(player.getName()); }\n`
       + `        if (${on('tab-server-change')}) player.playerListName(Component.text("[VANISHED] " + player.getName()));\n` },
+  { file: DMODEL, find: '        return display == null && entry != null && env.stateOf(entry) == State.TAGGED;',
+    replace: `        return !${on('blank-tab-shows-team-tag')} && display == null && entry != null && env.stateOf(entry) == State.TAGGED;` },
+  { file: DECOR, find: '                    base = nms.teamName(realTeam, name == null ? "" : name);',
+    replace: `                    base = nms.teamName(${on('tab-name-plain')} ? null : realTeam, name == null ? "" : name);` },
   { file: DECOR, find: '            return Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;',
     replace: `            return ${on('team-no-tag')} || Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;` },
   { file: DECOR, find: '            if (!canSee(v, subject.getUniqueId())) return DecorationModel.State.HIDDEN;',

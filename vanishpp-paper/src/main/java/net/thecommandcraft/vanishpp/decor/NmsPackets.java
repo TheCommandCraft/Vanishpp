@@ -175,6 +175,32 @@ final class NmsPackets {
         return paramsCtor.newInstance(team);
     }
 
+    /**
+     * The name as a vanilla client draws it for a player on a team ({@code PlayerTeam.formatNameForTeam}): prefix,
+     * name and suffix, in the team color unless it is reset. {@code real} null means no team: just the name.
+     */
+    Component teamName(Object real, String name) throws ReflectiveOperationException {
+        Component plain = Component.text(name);
+        if (real == null) return plain;
+        Object prefix = paramsRecord ? recordPart(real, "playerPrefix") : pPrefix.invoke(real);
+        Object suffix = paramsRecord ? recordPart(real, "playerSuffix") : pSuffix.invoke(real);
+        Object color = paramsRecord ? recordPart(real, "color") : pColor.invoke(real);
+        var out = Component.text();
+        if (prefix != null) out.append(adventure(prefix));
+        out.append(plain);
+        if (suffix != null) out.append(adventure(suffix));
+        if (color instanceof Optional<?> o) color = o.orElse(null); // TeamColor from 26.x, ChatFormatting before
+        String colorName = color instanceof Enum<?> e ? e.name() : color == null ? null : color.toString();
+        var named = colorName == null ? null : net.kyori.adventure.text.format.NamedTextColor.NAMES.value(colorName.toLowerCase(Locale.ROOT));
+        if (named != null) out.color(named);
+        return out.build();
+    }
+
+    private Object recordPart(Object record, String name) throws ReflectiveOperationException {
+        for (RecordComponent part : paramParts) if (part.getName().equals(name)) return part.getAccessor().invoke(record);
+        return null;
+    }
+
     /** The packet parameters of a Bukkit team, read from the server's own team object. */
     Object paramsOf(org.bukkit.scoreboard.Team team) throws ReflectiveOperationException {
         for (Class<?> c = team.getClass(); c != null; c = c.getSuperclass())
