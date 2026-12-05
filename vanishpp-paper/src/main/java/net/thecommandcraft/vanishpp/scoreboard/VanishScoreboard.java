@@ -43,6 +43,7 @@ public class VanishScoreboard {
     private volatile int taskEpoch = 0;
     private boolean timerRunning = false;
     private Runnable cancelTimer = () -> {};
+    private boolean mirrorWarned;
 
     public VanishScoreboard(Vanishpp plugin) {
         this.plugin = plugin;
@@ -109,6 +110,7 @@ public class VanishScoreboard {
         Scoreboard current = player.getScoreboard();
         if (current.getObjective("vanishpp") == null) previousBoards.put(player.getUniqueId(), current); // not ours (forceReshow)
         boards.put(player.getUniqueId(), sb);
+        mirror(player, sb);
         update(player, sb, obj);
         player.setScoreboard(sb);
         if (wasEmpty) startTimerTask(); // first board opened — start the timer
@@ -218,6 +220,20 @@ public class VanishScoreboard {
         if (sb == null) return;
         Objective obj = sb.getObjective("vanishpp");
         if (obj != null) update(player, sb, obj);
+        mirror(player, sb);
+    }
+
+    /** Copies the teams and tab/below-name objectives of the player's real board onto the vanish board. */
+    private void mirror(Player player, Scoreboard sb) {
+        try {
+            Scoreboard real = previousBoards.get(player.getUniqueId());
+            ScoreboardMirror.sync(real != null ? real : Bukkit.getScoreboardManager().getMainScoreboard(), sb);
+        } catch (RuntimeException | LinkageError e) {
+            if (!mirrorWarned) {
+                mirrorWarned = true;
+                plugin.getLogger().warning("Vanish scoreboard: could not copy the teams of the player's own board: " + e);
+            }
+        }
     }
 
     private void update(Player player, Scoreboard sb, Objective obj) {

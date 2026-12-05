@@ -16,6 +16,7 @@ const DECOR = P + 'decor/StaffDecorations.java';
 const DMODEL = P + 'decor/DecorationModel.java';
 const DNMS = P + 'decor/NmsPackets.java';
 const VSB = P + 'scoreboard/VanishScoreboard.java';
+const MIRROR = P + 'scoreboard/ScoreboardMirror.java';
 const on = id => `net.thecommandcraft.vanishpp.LiveTestMutant.on("${id}")`;
 
 const mutants = [
@@ -24,7 +25,13 @@ const mutants = [
   { id: 'scoreboard-forget-off', what: 'the /vsb off choice is forgotten', tests: ['scoreboard: turning it off'] },
   { id: 'scoreboard-main-board', what: "closing the vanish scoreboard switches to the server's main board instead of the player's own", tests: ['scoreboard:'] },
   { id: 'blank-tab-shows-team-tag', what: 'with tab-prefix blank, tab falls back to the [V] nametag team', tests: ['tab-prefix blank'] },
-  { id: 'tab-name-plain', what: 'the tab name of a vanished player drops their team prefix', tests: ['tab-prefix blank'] },
+  { id: 'tab-name-plain', what: 'the tab name of a vanished player drops their team prefix', tests: ['tab-prefix blank', 'both prefixes blank', 'only a color code', 'staff who join after'] },
+  { id: 'tab-name-no-suffix', what: 'the tab name of a vanished player drops their team suffix', tests: ['suffix and color'] },
+  { id: 'tab-name-no-color', what: 'the tab name of a vanished player drops their team color', tests: ['suffix and color'] },
+  { id: 'sidebar-no-mirror', what: "the vanish sidebar board has none of the real board's teams", tests: ['vanish sidebar on', 'own tab entry'] },
+  { id: 'mirror-once', what: 'the sidebar board copies the real teams only when it opens', tests: ['vanish sidebar on'] },
+  { id: 'mirror-no-objectives', what: 'the sidebar board drops the tab-list objective', tests: ['vanish sidebar on'] },
+  { id: 'mirror-no-entries', what: 'the copied teams on the sidebar board have no members', tests: ['vanish sidebar on'] },
   { id: 'everyone-sees', what: 'every player is allowed to see vanished players', tests: ['disappears from the world', 'does not see a vanished player'] },
   { id: 'staff-blind', what: 'staff can no longer see vanished players', tests: ['staff with vanishpp.see'] },
   { id: 'fake-messages', what: 'fake join/quit messages are never sent', tests: ['fake quit and fake join'] },
@@ -62,8 +69,8 @@ const mutants = [
   { id: 'vconfig-flat-tab', what: '/vconfig tab-complete lists every dotted path at once again', tests: ['/vconfig:'] },
   { id: 'vconfig-tree-ignored', what: '/vconfig only accepts dotted paths, not one argument per level', tests: ['/vconfig:'] },
   { id: 'team-server-change', what: 'vanishing takes the player off their own team on the server', tests: ['10-teams: /team: vanishing never changes'] },
-  { id: 'tab-server-change', what: 'vanishing overwrites the server tab name', tests: ['10-teams: tab list:'] },
-  { id: 'team-no-tag', what: 'staff never get the [V] nametag', tests: ['10-teams: /team: staff see the [V]', '10-teams: /team: staff who lose'] },
+  { id: 'tab-server-change', what: 'vanishing overwrites the server tab name', tests: ['10-teams: tab list:', 'nametag-prefix blank'] },
+  { id: 'team-no-tag', what: 'staff never get the [V] nametag', tests: ['10-teams: /team: staff see the [V]', '10-teams: /team: staff who lose', 'staff who join after'] },
   { id: 'team-tag-replaces-prefix', what: "the [V] nametag replaces the team's own prefix instead of going in front of it", tests: ['10-teams: /team: staff see the [V]', '07-old-clients: a 1.16.5 client (through ViaBackwards) sees teams'] },
   { id: 'team-no-restore', what: 'clients never get the real team back after a vanished or hidden period', tests: ['10-teams: /team: staff see the [V]', '10-teams: /team: players who cannot see'] },
   { id: 'team-leak-hidden', what: "team changes of a vanished player reach players who can't see them", tests: ['10-teams: /team: players who cannot see', '07-old-clients: a 1.20.4 client (through ViaBackwards) sees teams'] },
@@ -99,6 +106,18 @@ const edits = [
       + `        if (${on('tab-server-change')}) player.playerListName(Component.text("[VANISHED] " + player.getName()));\n` },
   { file: DMODEL, find: '        return display == null && entry != null && env.stateOf(entry) == State.TAGGED;',
     replace: `        return !${on('blank-tab-shows-team-tag')} && display == null && entry != null && env.stateOf(entry) == State.TAGGED;` },
+  { file: VSB, find: '            ScoreboardMirror.sync(real != null ? real : Bukkit.getScoreboardManager().getMainScoreboard(), sb);',
+    replace: `            if (!${on('sidebar-no-mirror')}) ScoreboardMirror.sync(real != null ? real : Bukkit.getScoreboardManager().getMainScoreboard(), sb);` },
+  { file: VSB, find: '        if (obj != null) update(player, sb, obj);\n        mirror(player, sb);',
+    replace: `        if (obj != null) update(player, sb, obj);\n        if (!${on('mirror-once')}) mirror(player, sb);` },
+  { file: MIRROR, find: '        syncObjectives(source, target);',
+    replace: `        if (!${on('mirror-no-objectives')}) syncObjectives(source, target);` },
+  { file: MIRROR, find: '            for (String entry : want) if (!has.contains(entry)) copy.addEntry(entry);',
+    replace: `            if (!${on('mirror-no-entries')}) for (String entry : want) if (!has.contains(entry)) copy.addEntry(entry);` },
+  { file: DNMS, find: '        if (suffix != null) out.append(adventure(suffix));',
+    replace: `        if (suffix != null && !${on('tab-name-no-suffix')}) out.append(adventure(suffix));` },
+  { file: DNMS, find: '        if (named != null) out.color(named);',
+    replace: `        if (named != null && !${on('tab-name-no-color')}) out.color(named);` },
   { file: DECOR, find: '                    base = nms.teamName(realTeam, name == null ? "" : name);',
     replace: `                    base = nms.teamName(${on('tab-name-plain')} ? null : realTeam, name == null ? "" : name);` },
   { file: DECOR, find: '            return Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;',
