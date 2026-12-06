@@ -6,7 +6,7 @@
 
     <groupId>net.thecommandcraft</groupId>
     <artifactId>vanishpp-parent</artifactId>
-    <version>1.2.2</version>
+    <version>1.2.3</version>
     <packaging>pom</packaging>
     <name>vanishpp-parent</name>
 

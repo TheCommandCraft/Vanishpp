@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.3] - 2026-12-06
+
+**Priority:** feature
+
+Fixes for team prefixes in tab and above heads. Thanks to BramvanZijp for the report.
+
+### Fixed
+- **A blank `tab-prefix` no longer shows the `[V]` nametag prefix in tab.** Staff now see the vanished player's normal team name in tab, and `[V]` stays above the head only.
+- **The team prefix stays in tab when `tab-prefix` is set.** Staff now see `[VANISHED] ` in front of the full team name, for example `[VANISHED] Red-Steve` instead of `[VANISHED] Steve`.
+- **Team prefixes, colors and suffixes stay visible while the vanish scoreboard is open.** A vanished staff member used to lose them for every player, in tab and above heads, together with objectives such as health in tab.
+- **The "ProtocolLib is not installed" warning no longer lists staff nametag prefixes.** They work without ProtocolLib.
+
 ## [1.2.2] - 2026-11-27
 
 **Priority:** feature
