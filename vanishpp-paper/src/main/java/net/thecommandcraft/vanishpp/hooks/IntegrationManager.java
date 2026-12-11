@@ -20,6 +20,7 @@ public class IntegrationManager {
     private DynmapAPI dynmap;
     private DiscordSRVHook discordSRV;
     private StatusbotHook statusbot;
+    private ApolloHook apollo;
 
     public IntegrationManager(Vanishpp plugin) {
         this.plugin = plugin;
@@ -69,6 +70,19 @@ public class IntegrationManager {
                 plugin.getLogger().warning("Statusbot found but hook failed to load (unsupported version?): " + e);
             }
         }
+
+        Plugin ap = Bukkit.getPluginManager().getPlugin("Apollo-Bukkit");
+        if (ap == null) ap = Bukkit.getPluginManager().getPlugin("Apollo-Folia");
+        if (ap != null && ap.isEnabled()) {
+            try {
+                this.apollo = new ApolloHook(plugin, ap);
+                this.apollo.register();
+                plugin.getLogger().info("Hooked into Apollo: vanished players are kept out of Lunar Client Team View.");
+            } catch (Throwable e) {
+                this.apollo = null;
+                plugin.getLogger().warning("Apollo found but the Team View hook failed to load (unsupported version?): " + e);
+            }
+        }
     }
 
     public void unregister() {
@@ -77,6 +91,10 @@ public class IntegrationManager {
         }
         if (statusbot != null) {
             statusbot.unregister();
+        }
+        if (apollo != null) {
+            apollo.unregister();
+            apollo = null;
         }
     }
 

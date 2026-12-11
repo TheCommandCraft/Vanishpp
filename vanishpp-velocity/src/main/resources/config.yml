@@ -59,6 +59,7 @@ invisibility-features:
 # --- [ VANISH EFFECTS ] ---
 vanish-effects:
   hide-from-server-list: true
+  hide-from-tab-list: true
   hide-real-quit-messages: true
   hide-real-join-messages: true
   broadcast-fake-quit: true

@@ -264,7 +264,8 @@ public final class StaffDecorations {
             UUID v = viewer;
             if (v == null) return DecorationModel.State.HIDDEN;
             if (v.equals(subject.getUniqueId())) return DecorationModel.State.NORMAL;
-            if (!canSee(v, subject.getUniqueId())) return DecorationModel.State.HIDDEN;
+            if (!canSee(v, subject.getUniqueId()))
+                return plugin.getConfigManager().hideFromTabList ? DecorationModel.State.HIDDEN : DecorationModel.State.NORMAL;
             return Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;
         }
 

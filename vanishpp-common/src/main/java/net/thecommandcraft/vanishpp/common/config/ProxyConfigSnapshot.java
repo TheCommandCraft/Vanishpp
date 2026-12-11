@@ -27,6 +27,7 @@ public class ProxyConfigSnapshot {
     public boolean actionBarEnabled = true;
     public boolean adjustServerListCount = true;
     public boolean hideFromServerList = true;
+    public boolean hideFromTabList = true;
     public boolean staffGlowEnabled = true;
 
     // ── Vanish Effects ───────────────────────────────────────────────────────
@@ -183,6 +184,7 @@ public class ProxyConfigSnapshot {
             case "vanish-appearance.adjust-server-list-count"       -> s.adjustServerListCount = bool(val);
             // Vanish Effects
             case "vanish-effects.hide-from-server-list"             -> s.hideFromServerList = bool(val);
+            case "vanish-effects.hide-from-tab-list"                -> s.hideFromTabList = bool(val);
             case "vanish-effects.hide-real-quit-messages"           -> s.hideRealQuit = bool(val);
             case "vanish-effects.hide-real-join-messages"           -> s.hideRealJoin = bool(val);
             case "vanish-effects.broadcast-fake-quit"               -> s.broadcastFakeQuit = bool(val);

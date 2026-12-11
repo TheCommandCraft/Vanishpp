@@ -344,7 +344,8 @@ async function main() {
   if (mutationMode) {
     if (failed.length) console.log('\nSkipping mutants: the normal run must pass first.');
     else {
-      const mutants = require('./mutants').mutants.filter((_, i) => i % SHARDS === SHARD - 1);
+      const pick = opt('mutant', ''); // --mutant <text>: only mutants whose id contains it
+      const mutants = require('./mutants').mutants.filter((m, i) => i % SHARDS === SHARD - 1 && (!pick || m.id.includes(pick)));
       // Every test must be proven able to fail by at least one mutant (guard tests excepted).
       for (const test of SHARD === 1 ? all.filter(x => !x.guard) : []) { // checked once, in shard 1
         if (!require('./mutants').mutants.some(m => m.tests.some(x => label(test).includes(x))))

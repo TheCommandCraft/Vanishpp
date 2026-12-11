@@ -23,6 +23,10 @@ VIAB_URL="https://cdn.modrinth.com/data/NpvuJQoq/versions/GXuG4GNJ/ViaBackwards-
 TAB_VERSION=6.2.1
 TAB_SHA256=0b6a21af6fd3b113c05821daaed00ff92234a84ca94b29b3aec0ef1bd313b8a9
 TAB_URL="https://cdn.modrinth.com/data/gG7VFbG0/versions/Bu3K2CAM/TAB%20v6.2.1.jar"
+# Apollo (Lunar Client): only for the Team View scenario (18-apollo); the server starts without it.
+APOLLO_VERSION=1.3.0
+APOLLO_SHA256=861de06c9d43f89427294ca8b9adf2cb23eaae855141b1559ebbb17d5648850e
+APOLLO_URL="https://github.com/LunarClient/Apollo/releases/download/v$APOLLO_VERSION/apollo-bukkit-$APOLLO_VERSION.jar"
 JAVA=${JAVA:-java}
 JAVA25=${JAVA25:-$JAVA} # Minecraft 26.x needs Java 25
 MVN=${MVN:-mvn}
@@ -40,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --all-versions) ALL=true ;;
     --only) pass+=(--only "$2"); shift ;;
     --shard) pass+=(--shard "$2"); shift ;;
+    --mutant) pass+=(--mutant "$2"); shift ;;
     --port) pass+=(--port "$2"); shift ;;
     --verbose) pass+=(--verbose) ;;
     *) PLUGIN=$(cd "$CALLER" && realpath "$1") ;;
@@ -77,6 +82,7 @@ fetch "$PL_URL" "$PL_SHA256" ".cache/ProtocolLib-$PL_VERSION.jar"
 fetch "$VIA_URL" "$VIA_SHA256" ".cache/ViaVersion-$VIA_VERSION.jar"
 fetch "$VIAB_URL" "$VIAB_SHA256" ".cache/ViaBackwards-$VIA_VERSION.jar"
 fetch "$TAB_URL" "$TAB_SHA256" ".cache/TAB-$TAB_VERSION.jar"
+fetch "$APOLLO_URL" "$APOLLO_SHA256" ".cache/apollo-bukkit-$APOLLO_VERSION.jar"
 [[ -d node_modules ]] || npm ci --ignore-scripts --no-audit --no-fund
 
 build_helper() { # dir jar

@@ -324,9 +324,9 @@ public class PlayerListener implements Listener {
             Player v = plugin.getServer().getPlayer(uuid);
             if (v == null) continue;
             if (plugin.getPermissionManager().canSee(player, v)) {
-                player.showPlayer(plugin, v);
+                plugin.showTo(player, v);
             } else {
-                player.hidePlayer(plugin, v);
+                plugin.hideFrom(player, v);
             }
         }
 
@@ -565,6 +565,7 @@ public class PlayerListener implements Listener {
         Player player = event.getPlayer();
         UUID uuid = player.getUniqueId();
         plugin.retireVisibility(player);
+        plugin.getTabListKeeper().quit(player);
         if (plugin.isProxyJoinPending(uuid)) event.quitMessage(null);
         if (plugin.isVanished(player) && !plugin.isProxyJoinPending(uuid)) {
             if (config.hideRealQuit)

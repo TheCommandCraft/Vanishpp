@@ -16,6 +16,7 @@ live-tests/run.sh                    # all tests against the built plugin
 live-tests/run.sh --only chest       # only tests whose file or name contains "chest"
 live-tests/run.sh --mutants          # test the tests (see below)
 live-tests/run.sh --mutants --shard 2/6   # only every 6th mutant from the 2nd (CI runs 6 shards in parallel)
+live-tests/run.sh --mutants --mutant keep-tab   # only mutants whose id contains "keep-tab"
 ```
 
 You need Java 21 or newer, Maven and Node 20 or newer. `JAVA=` and `MVN=` select specific binaries. Paper and

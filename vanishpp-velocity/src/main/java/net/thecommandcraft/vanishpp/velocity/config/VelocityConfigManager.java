@@ -142,6 +142,7 @@ public class VelocityConfigManager {
         s.adjustServerListCount = bool("vanish-appearance.adjust-server-list", true);
         s.staffGlowEnabled = bool("vanish-appearance.staff-glow", true);
         s.hideFromServerList = bool("vanish-effects.hide-from-server-list", true);
+        s.hideFromTabList = bool("vanish-effects.hide-from-tab-list", true);
 
         // Vanish Effects
         s.hideRealQuit = bool("vanish-effects.hide-real-quit-messages", true);

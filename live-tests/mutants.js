@@ -84,6 +84,12 @@ const mutants = [
   { id: 'help-no-wiki', what: '/vhelp has no [Wiki] button', tests: ['/vhelp:'] },
   { id: 'help-wiki-root', what: "a command's /vhelp page links to the wiki home instead of its own page", tests: ['/vhelp:'] },
   { id: 'vconfig-tab-deeper', what: '/vconfig tab-complete skips a level and lists the options below it', tests: ['/vconfig:'] },
+  { id: 'keep-tab-no-add', what: 'hide-from-tab-list false: the tab entry is not sent back after hiding', tests: ['stays in tab while', 'joins later', 'switched back to true', 'team a vanished'] },
+  { id: 'keep-tab-quit-ghost', what: 'hide-from-tab-list false: a vanished player who quits stays in tab as a ghost', tests: ['kept tab entry goes away'] },
+  { id: 'keep-tab-no-toggle-remove', what: 'turning hide-from-tab-list back on leaves the kept entries', tests: ['switched back to true'] },
+  { id: 'keep-tab-scrubbed', what: 'the ProtocolLib tab scrub strips kept entries anyway', tests: ['stays in tab while'] },
+  { id: 'apollo-team-view-leak', what: 'Lunar Team View keeps vanished teammates for players who cannot see them', tests: ['Apollo'] },
+  { id: 'keep-tab-team-hidden', what: 'hide-from-tab-list false: team packets naming the vanished player are still stripped', tests: ['team a vanished'] },
 ];
 
 const edits = [
@@ -122,8 +128,8 @@ const edits = [
     replace: `                    base = nms.teamName(${on('tab-name-plain')} ? null : realTeam, name == null ? "" : name);` },
   { file: DECOR, find: '            return Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;',
     replace: `            return ${on('team-no-tag')} || Component.empty().equals(nametag) ? DecorationModel.State.NORMAL : DecorationModel.State.TAGGED;` },
-  { file: DECOR, find: '            if (!canSee(v, subject.getUniqueId())) return DecorationModel.State.HIDDEN;',
-    replace: `            if (!${on('team-tag-ignores-permission')} && !canSee(v, subject.getUniqueId())) return DecorationModel.State.HIDDEN;` },
+  { file: DECOR, find: '            if (!canSee(v, subject.getUniqueId()))\n',
+    replace: `            if (!${on('team-tag-ignores-permission')} && !canSee(v, subject.getUniqueId()))\n` },
   { file: DECOR, find: '            if (v == null || Component.empty().equals(tab) || !plugin.isVanished(subject)) return false;',
     replace: `            if (${on('tab-no-prefix')} || v == null || Component.empty().equals(tab) || !plugin.isVanished(subject)) return false;` },
   { file: DECOR, find: '                if (display != null) base = nms.adventure(display);',
@@ -200,6 +206,18 @@ const edits = [
   { file: LISTENER, find: '        event.viewers().removeIf(viewer ->', replace: `        if (!${on('chat-everyone')}) event.viewers().removeIf(viewer ->` },
   { file: LISTENER, find: '            prefix.append(previousRenderer.render(source, displayName, message, audience))',
     replace: `            ${on('chat-no-prefix')} ? previousRenderer.render(source, displayName, message, audience) : prefix.append(previousRenderer.render(source, displayName, message, audience))` },
+  { file: P + 'decor/TabListKeeper.java', find: '            if (entries.add(subject.getUniqueId()) && !sendAdd(observer, subject)) entries.remove(subject.getUniqueId());',
+    replace: `            if (!${on('keep-tab-no-add')} && entries.add(subject.getUniqueId()) && !sendAdd(observer, subject)) entries.remove(subject.getUniqueId());` },
+  { file: P + 'decor/TabListKeeper.java', find: '            if (observer != null) sendRemove(observer, id);',
+    replace: `            if (observer != null && !${on('keep-tab-quit-ghost')}) sendRemove(observer, id);` },
+  { file: P + 'decor/TabListKeeper.java', find: '        } else if (entries.remove(subject.getUniqueId())) {',
+    replace: `        } else if (!${on('keep-tab-no-toggle-remove')} && entries.remove(subject.getUniqueId())) {` },
+  { file: PLM, find: 'if (event.isCancelled() || !ProtocolLibManager.this.plugin.getConfigManager().hideFromTabList)',
+    replace: `if (event.isCancelled() || (!${on('keep-tab-scrubbed')} && !ProtocolLibManager.this.plugin.getConfigManager().hideFromTabList))` },
+  { file: P + 'hooks/ApolloHook.java', find: '                if (!hiddenFrom(viewerId, id)) kept.add(m);',
+    replace: `                if (${on('apollo-team-view-leak')} || !hiddenFrom(viewerId, id)) kept.add(m);` },
+  { file: DECOR, find: 'return plugin.getConfigManager().hideFromTabList ? DecorationModel.State.HIDDEN',
+    replace: `return plugin.getConfigManager().hideFromTabList || ${on('keep-tab-team-hidden')} ? DecorationModel.State.HIDDEN` },
 ];
 
 // The switch class added to the test jar. It watches livetest-mutant.txt in the server folder and logs every

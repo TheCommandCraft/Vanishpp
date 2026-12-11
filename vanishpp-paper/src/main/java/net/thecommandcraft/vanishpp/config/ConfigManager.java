@@ -38,7 +38,7 @@ public class ConfigManager {
 
     // Appearance
     public String vanishTabPrefix, vanishNametagPrefix, actionBarText, vanishedPlayerFormat;
-    public boolean actionBarEnabled, adjustServerListCount, hideFromServerList;
+    public boolean actionBarEnabled, adjustServerListCount, hideFromServerList, hideFromTabList;
 
     // Effects
     public boolean hideRealQuit, hideRealJoin, broadcastFakeQuit, broadcastFakeJoin, disableBlockTriggering;
@@ -229,6 +229,7 @@ public class ConfigManager {
                 : config.getBoolean("vanish-appearance.adjust-server-list-count", true);
         vanishedPlayerFormat = languageManager.getMessage("messages.appearance.vanished-player-format");
         hideFromServerList = config.getBoolean("vanish-effects.hide-from-server-list", true);
+        hideFromTabList = config.getBoolean("vanish-effects.hide-from-tab-list", true);
         hideRealQuit = config.getBoolean("vanish-effects.hide-real-quit-messages", true);
         hideRealJoin = config.getBoolean("vanish-effects.hide-real-join-messages", true);
         broadcastFakeQuit = config.getBoolean("vanish-effects.broadcast-fake-quit", true);
@@ -356,6 +357,7 @@ public class ConfigManager {
         adjustServerListCount= s.adjustServerListCount;
         staffGlowEnabled     = s.staffGlowEnabled;
         hideFromServerList   = s.hideFromServerList;
+        hideFromTabList      = s.hideFromTabList;
 
         // Vanish Effects
         hideRealQuit         = s.hideRealQuit;

@@ -275,8 +275,8 @@ public class ProtocolLibManager {
                 new PacketAdapter(plugin, ListenerPriority.HIGHEST, PacketType.Play.Server.PLAYER_INFO) {
                     @Override
                     public void onPacketSending(PacketEvent event) {
-                        if (event.isCancelled())
-                            return;
+                        if (event.isCancelled() || !ProtocolLibManager.this.plugin.getConfigManager().hideFromTabList)
+                            return; // hide-from-tab-list: false keeps vanished players' entries on purpose
                         Player observer = event.getPlayer();
 
                         try {

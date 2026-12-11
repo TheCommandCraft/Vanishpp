@@ -80,6 +80,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
     public final net.thecommandcraft.vanishpp.utils.VoiceAudience voiceAudience = new net.thecommandcraft.vanishpp.utils.VoiceAudience(this);
     /** The [V] nametag and tab prefix staff see, done in packets only; null where the server can't do it. */
     private net.thecommandcraft.vanishpp.decor.StaffDecorations decorations;
+    private final net.thecommandcraft.vanishpp.decor.TabListKeeper tabListKeeper = new net.thecommandcraft.vanishpp.decor.TabListKeeper(this);
     private VanishScheduler vanishScheduler;
     private VanishScoreboard vanishScoreboard;
     private YamlConfiguration scoreboardConfig;
@@ -853,7 +854,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
         updateVanishVisibility(player);
         for (UUID hidden : vanishedPlayers) {
             Player subject = Bukkit.getPlayer(hidden);
-            if (subject != null && !permissionManager.canSee(player, subject)) player.hidePlayer(this, subject);
+            if (subject != null && !permissionManager.canSee(player, subject)) hideFrom(player, subject);
         }
     }
 
@@ -1017,7 +1018,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
             // throw UnsupportedOperationException-style errors instead of NoSuchMethodError.
         }
         for (Player online : Bukkit.getOnlinePlayers()) {
-            if (!online.canSee(player)) online.showPlayer(this, player);
+            if (!online.canSee(player)) showTo(online, player);
         }
     }
 
@@ -1799,14 +1800,28 @@ public class Vanishpp extends JavaPlugin implements Listener {
                 if (observer.equals(subject)) continue;
                 vanishScheduler.runEntityNow(observer, () -> {
                     if (!observer.isOnline()) return;
-                    if (isVanished(subject) && !permissionManager.canSee(observer, subject)) observer.hidePlayer(this, subject);
-                    else observer.showPlayer(this, subject);
+                    if (isVanished(subject) && !permissionManager.canSee(observer, subject)) hideFrom(observer, subject);
+                    else showTo(observer, subject);
                 });
             }
         });
     }
 
     public void updateVanishVisibilityFolia(Player subject) { updateVanishVisibility(subject); }
+
+    /** Hides the subject's body from the observer; their tab entry stays when hide-from-tab-list is false. */
+    public void hideFrom(Player observer, Player subject) {
+        boolean wasVisible = observer.canSee(subject);
+        observer.hidePlayer(this, subject);
+        tabListKeeper.afterHide(observer, subject, wasVisible);
+    }
+
+    public void showTo(Player observer, Player subject) {
+        observer.showPlayer(this, subject);
+        tabListKeeper.afterShow(observer, subject);
+    }
+
+    public net.thecommandcraft.vanishpp.decor.TabListKeeper getTabListKeeper() { return tabListKeeper; }
     public void refreshVisibilityWithGlow(Player subject) {
         vanishScheduler.runEntityNow(subject, () -> refreshVisibilityWithGlowOwned(subject));
     }
@@ -1821,15 +1836,15 @@ public class Vanishpp extends JavaPlugin implements Listener {
             if (!observer.isOnline()) return;
             boolean canSee = permissionManager.canSee(observer, subject);
             if (isVanished(subject) && !canSee) {
-                observer.hidePlayer(this, subject);
+                hideFrom(observer, subject);
             } else if (canSee) {
                 // Force entity respawn only for seers — needed to apply/clear glow metadata.
                 // Non-seers get a plain showPlayer below without the extra destroy packet.
                 observer.hidePlayer(this, subject);
-                observer.showPlayer(this, subject);
+                showTo(observer, subject);
             } else {
                 // Non-seer, subject not vanished: just show (hide was already a no-op)
-                observer.showPlayer(this, subject);
+                showTo(observer, subject);
             }
             });
         }

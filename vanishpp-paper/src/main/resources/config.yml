@@ -145,6 +145,11 @@ invisibility-features:
 vanish-effects:
   # Hide vanished players from the hover sample independently of count adjustment.
   hide-from-server-list: true
+
+  # Remove vanished players from the tab list of players who can't see them.
+  # Set to false to hide only their body: they stay in tab with their normal name and team prefix.
+  # Join/quit messages and the online count are separate settings (broadcast-fake-*, adjust-server-list).
+  hide-from-tab-list: true
   
   # Block the REAL vanilla quit messages.
   hide-real-quit-messages: true
