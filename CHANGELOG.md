@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.2.4] - 2026-12-13
+
+**Priority:** feature
+
+Lunar Client Team View support and a new tab list option. Thanks to GBCH and BramvanZijp for the reports.
+
+### Added
+- **Vanished players can stay in the tab list.** Set `vanish-effects.hide-from-tab-list` to `false` and players who can't see a vanished player still find them in tab with their normal name and team prefix, while the body stays hidden. The default `true` keeps the current behavior. The option can be changed live with `/vconfig`.
+
+### Fixed
+- **Lunar Client Team View no longer shows vanished teammates.** With Apollo installed, players who can't see a vanished player no longer get a Team View marker for them, whichever team plugin fills Team View. Staff and the vanished player still see it.
+
 ## [1.2.3] - 2026-12-06
 
 **Priority:** feature

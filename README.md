@@ -46,6 +46,7 @@ Hooks directly into the server protocol to scrub your existence from clients. *(
 - **Nuclear Tab-Completion Scrubbing:** Tab-completing your name in chat, vanilla commands, or plugin commands returns nothing.
 - **Server List Hiding:** Player count is mathematically adjusted. If you're the only one online, the server shows 0/20.
 - **Ghost View for Staff:** Staff with permission see vanished players in the Tab List as gray, italicized spectators.
+- **Optional: Stay in Tab:** Set `vanish-effects.hide-from-tab-list: false` to keep vanished players in everyone's tab list with their normal name, while their body stays hidden.
 - **Staff Glow Indicator:** Vanished players render with a glowing outline visible only to staff — injected at the packet level.
 - **Dynmap & EssentialsX Hooks:** Automatically hides you from web maps and `/who`, `/list`, `/online`.
 
@@ -61,6 +62,7 @@ Hooks directly into the server protocol to scrub your existence from clients. *(
 - **Silent Chests:** Open containers silently — no animation, no sound, full item interaction. The live inventory is used, including overlapping staff sessions.
 - **DiscordSRV Integration:** Suppresses join, quit, advancement, and death announcements on Discord. Fake messages honour DiscordSRV's full embed, color, avatar, and webhook configuration.
 - **Simple Voice Chat Integration:** Filters voice packets while vanished, including modded clients and newly connected voice sessions. Authorized seers can still hear you.
+- **Lunar Client Team View:** With Apollo installed, vanished teammates disappear from Team View for players who can't see them.
 - **Smart Item Pickup:** Toggle item pickup with `/vanishpickup`.
 
 </details>
@@ -179,7 +181,7 @@ On Folia, entity visibility and supported packet filtering remain active. Scoreb
 
 **Supported versions:** Minecraft 1.20.6 — 26.2
 
-**Optional integrations:** TAB (NEZNAMY), PlaceholderAPI, Dynmap, EssentialsX, DiscordSRV, Statusbot, Simple Voice Chat
+**Optional integrations:** TAB (NEZNAMY), PlaceholderAPI, Dynmap, EssentialsX, DiscordSRV, Statusbot, Simple Voice Chat, Apollo (Lunar Client)
 
 **Storage options:** YAML (default), MySQL 5.7+, PostgreSQL 12+, Redis (cross-server sync)
 

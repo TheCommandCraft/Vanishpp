@@ -43,6 +43,7 @@ We hook directly into the server protocol to scrub your existence from clients. 
 *   **Nuclear Tab-Completion Scrubbing:** If a normal player tries to Tab-Complete your name in Chat, Vanilla Commands, or Plugin Commands, **you are not there**. Your name is stripped from the packet sent to the client.
 *   **Server List Hiding:** The player count in the multiplayer server list is mathematically adjusted. If you are the only one online, the server says "0/20".
 *   **Ghost View for Staff:** While normal players see nothing, Staff (with permission) see vanished players in the Tab List as **Gray, Italicized Spectators**, making it easy to coordinate.
+*   **Optional: Stay in Tab:** Want vanished players to still show up in the Tab List? Set `vanish-effects.hide-from-tab-list: false`. Everyone keeps seeing their normal name and team prefix in tab, while the body stays hidden.
 *   **Staff Glow Indicator:** Vanished players render with a glowing outline for staff — a clear visual indicator injected at the packet level. Non-staff never see it. Configurable via `vanish-appearance.staff-glow`.
 *   **Dynmap & EssentialsX Hooks:** Automatically hides you from dynamic web maps and `/who`, `/list`, or `/online` commands.
 
@@ -58,6 +59,7 @@ We hook directly into the server protocol to scrub your existence from clients. 
 *   **Silent Chests:** Open Chests, Shulker Boxes, Barrels, and Ender Chests silently. The container opens directly against the real inventory — no animation, no sound, no item duplication.
 *   **DiscordSRV Integration:** Registers as a native vanish hook in DiscordSRV. Join, quit, advancement, and death announcements are all suppressed on Discord — even if you reconnect while already vanished. Fake join/leave messages honour DiscordSRV's full embed, colour, avatar, and webhook configuration from `messages.yml`. Staff notifications appear in console and for players whose see permission and level authorize the subject.
 *   **Simple Voice Chat Integration:** Filters proximity, group, and entity voice packets using visibility permissions and levels. Unauthorized players cannot hear vanished speakers; isolated staff can still talk to authorized seers.
+*   **Lunar Client Team View:** If your server runs **Apollo**, vanished teammates disappear from Lunar Client's Team View for players who can't see them. Staff keep their markers. Works with any team plugin.
 *   **Smart Item Pickup:** Toggle item pickup with `/vanishpickup`. Don't accidentally steal the diamonds you are watching a player mine.
 *   **`/msg` / `/tell` Detection Prevention:** Non-staff can no longer `/msg` or `/tell` a vanished player — they receive a vanilla-style "player not found" error. `/r` uses EssentialsX's resolved recipient, or observed conversations for other messaging plugins. Conversations are tracked before vanishing and repeated replies remain protected. Unresolved replies from unsupported plugins pass; their hidden recipients cannot be guaranteed protected. `/me` from a vanished player is restricted to staff-only audience. Configurable message text.
 
@@ -216,7 +218,7 @@ The Velocity companion persists vanish and explicit unvanish decisions in `state
 
 **Optional Hooks:**
 *   **TAB (NEZNAMY)** (Native Support)
-*   PlaceholderAPI, Dynmap, EssentialsX, Simple Voice Chat, DiscordSRV, LuckPerms, WorldGuard, OpenInv / InvSee++
+*   PlaceholderAPI, Dynmap, EssentialsX, Simple Voice Chat, Apollo (Lunar Client), DiscordSRV, LuckPerms, WorldGuard, OpenInv / InvSee++
 
 **Just drop the JAR in your plugins folder.** No complex setup required. It works securely out of the box.
 
