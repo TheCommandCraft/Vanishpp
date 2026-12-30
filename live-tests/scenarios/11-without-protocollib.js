@@ -3,6 +3,8 @@
 // restarts without ProtocolLib, the team tests from 10-teams run again, and ProtocolLib comes back for later tests.
 
 const teams = require('./10-teams.js');
+const core = require('./01-core.js');
+const { staffWarning } = require('./19-packetevents.js');
 
 const restartedWithout = {
   name: 'without ProtocolLib: the server restarts without ProtocolLib',
@@ -29,6 +31,17 @@ const restoredWith = {
 
 module.exports = [
   restartedWithout,
+  {
+    name: 'without ProtocolLib: staff who join are told that ProtocolLib or PacketEvents is missing',
+    guard: true, // its control is the same check with PacketEvents (19-packetevents), which finds no warning
+    async run(t) {
+      const warning = await staffWarning(t);
+      for (const [where, text] of Object.entries(warning))
+        t.check(/ProtocolLib/.test(text) && /PacketEvents/.test(text), `the ${where} should name both ProtocolLib and PacketEvents, got "${text}"`);
+    },
+  },
+  // Hiding itself never needs a packet library; only name completion in other plugins' commands does.
+  ...core.filter(test => !/tab-complete/.test(test.name)).map(test => ({ ...test, guard: true, name: 'without ProtocolLib: ' + test.name })),
   // Same code path as with ProtocolLib, so the mutants are checked once, on the 10-teams originals.
   ...teams.map(test => ({ ...test, guard: true, name: 'without ProtocolLib: ' + test.name })),
   restoredWith,

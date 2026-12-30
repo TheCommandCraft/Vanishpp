@@ -62,6 +62,8 @@ class Pool {
     bot.on('message', m => bot.chatLog.push(m.toString()));
     bot.chatJson = [];
     bot.on('message', m => bot.chatJson.push(m.json));
+    bot.subtitles = [];
+    bot._client.on('set_title_subtitle', p => bot.subtitles.push(JSON.stringify(p.text)));
     bot.on('actionBar', m => bot.actionBars.push(JSON.stringify(m.json ?? m)));
     // Raw chat packets too: mineflayer's text drops the decoration plugins add with a renderer.
     for (const p of ['player_chat', 'system_chat', 'profileless_chat'])
@@ -355,7 +357,7 @@ async function main() {
       const toggle = path.join(server.dir, 'livetest-mutant.txt');
       console.log(`\nMutants${SHARDS > 1 ? ` (shard ${SHARD}/${SHARDS}: ${mutants.length})` : ''}: each one breaks one feature; its tests must fail.`);
       for (const m of mutants) {
-        const mine = all.filter(t => m.tests.some(x => label(t).includes(x)));
+        const mine = all.filter(t => !t.guard && m.tests.some(x => label(t).includes(x)));
         if (!mine.length) { mutantResults.push({ m, verdict: 'ERROR', detail: 'no test matches ' + JSON.stringify(m.tests) }); continue; }
         const ack = server.waitFor(new RegExp(`LTMUTANT active=${m.id}$`), 5000);
         fs.writeFileSync(toggle, m.id);

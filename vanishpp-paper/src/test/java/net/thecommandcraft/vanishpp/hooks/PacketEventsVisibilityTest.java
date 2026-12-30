@@ -1,0 +1,273 @@
+package net.thecommandcraft.vanishpp.hooks;
+
+import be.seeseemelk.mockbukkit.MockBukkit;
+import be.seeseemelk.mockbukkit.ServerMock;
+import be.seeseemelk.mockbukkit.entity.PlayerMock;
+import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
+import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
+import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.protocol.player.UserProfile;
+import com.github.retrooper.packetevents.protocol.sound.SoundCategory;
+import com.github.retrooper.packetevents.protocol.sound.Sounds;
+import com.github.retrooper.packetevents.protocol.world.Location;
+import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
+import com.github.retrooper.packetevents.util.Vector3d;
+import com.github.retrooper.packetevents.util.Vector3i;
+import com.github.retrooper.packetevents.wrapper.PacketWrapper;
+import com.github.retrooper.packetevents.wrapper.play.server.*;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate.Action;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPlayerInfoUpdate.PlayerInfo;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTabComplete.CommandMatch;
+import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTabComplete.CommandRange;
+import com.github.retrooper.packetevents.wrapper.status.server.WrapperStatusServerResponse;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.thecommandcraft.vanishpp.Vanishpp;
+import net.thecommandcraft.vanishpp.utils.SilentContainerSessions;
+import org.bukkit.Material;
+import org.bukkit.block.data.Openable;
+import org.junit.jupiter.api.*;
+
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+
+/** With PacketEvents, a viewer's client gets the same packets it gets with ProtocolLib (see {@link PacketVisibilityTest}). */
+class PacketEventsVisibilityTest {
+    private ServerMock server;
+    private Vanishpp plugin;
+    private PlayerMock subject, viewer;
+    private PacketEventsFixture packets;
+    private PacketEventsManager manager;
+
+    private static int state(String name) {
+        return WrappedBlockState.getByString(PacketEventsFixture.VERSION.toClientVersion(), name).getGlobalId();
+    }
+
+    @BeforeEach
+    void setUp() {
+        server = MockBukkit.mock();
+        plugin = MockBukkit.load(Vanishpp.class);
+        subject = server.addPlayer("HiddenStaff");
+        viewer = server.addPlayer("Observer");
+        plugin.applyVanishEffects(subject);
+        packets = new PacketEventsFixture();
+        MockBukkit.createMockPlugin("packetevents");
+        manager = new PacketEventsManager(plugin);
+        manager.load();
+        plugin.voiceAudience.refresh();
+    }
+
+    @AfterEach
+    void tearDown() {
+        if (packets != null) packets.close();
+        MockBukkit.unmock();
+    }
+
+    private void viewerMaySee(boolean allowed) {
+        viewer.setOp(allowed);
+        plugin.voiceAudience.refresh();
+    }
+
+    private PacketSendEvent send(PacketWrapper<?> packet) throws Exception { return packets.send(viewer, packet); }
+
+    @Test
+    void suggestionsLoseHiddenNamesAndKeepRangeAndTooltips() throws Exception {
+        var suggestions = new WrapperPlayServerTabComplete(4, new CommandRange(5, 8), List.of(
+                new CommandMatch(subject.getName()), new CommandMatch(viewer.getName(), Component.text("tip"))));
+        var got = new WrapperPlayServerTabComplete(send(suggestions));
+        assertEquals(List.of(viewer.getName()), got.getCommandMatches().stream().map(CommandMatch::getText).toList(),
+                "suggestions must leave out hidden names");
+        assertEquals(Component.text("tip"), got.getCommandMatches().get(0).getTooltip().orElseThrow());
+        assertEquals(4, got.getTransactionId().orElseThrow());
+        assertEquals(5, got.getCommandRange().orElseThrow().getBegin());
+        assertEquals(8, got.getCommandRange().orElseThrow().getEnd());
+
+        viewerMaySee(true);
+        assertEquals(2, new WrapperPlayServerTabComplete(send(suggestions)).getCommandMatches().size());
+    }
+
+    @Test
+    void playerInfoFollowsLayeredVisibility() throws Exception {
+        plugin.getConfigManager().layeredPermsEnabled = true;
+        viewer.addAttachment(plugin, "vanishpp.see", true);
+        var level = viewer.addAttachment(plugin, "vanishpp.see.level.1", true);
+        subject.addAttachment(plugin, "vanishpp.vanish.level.10", true);
+        plugin.voiceAudience.refresh();
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject), entry(viewer));
+        assertEquals(List.of(viewer.getUniqueId()), listed(send(info)), "players above the viewer's level must not reach their tab list");
+        assertNull(send(new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))),
+                "a packet with only hidden players must not be sent");
+
+        level.setPermission("vanishpp.see.level.10", true);
+        plugin.voiceAudience.refresh();
+        assertEquals(List.of(subject.getUniqueId(), viewer.getUniqueId()), listed(send(info)));
+    }
+
+    @Test
+    void hideFromTabListOffKeepsTabEntries() throws Exception {
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject), entry(viewer));
+        assertEquals(1, listed(send(info)).size(), "control: the entry is hidden by default");
+        plugin.getConfigManager().hideFromTabList = false;
+        assertEquals(2, listed(send(info)).size());
+    }
+
+    @Test
+    void entityPacketsAboutAHiddenPlayerReachOnlyThoseWhoMaySeeThem() throws Exception {
+        int id = subject.getEntityId(), other = 90_000;
+        List<java.util.function.IntFunction<PacketWrapper<?>>> kinds = List.of(
+                e -> new WrapperPlayServerEntityHeadLook(e, 10f),
+                e -> new WrapperPlayServerEntityVelocity(e, new Vector3d(0, 0, 0)),
+                e -> new WrapperPlayServerEntityStatus(e, 2),
+                e -> new WrapperPlayServerCollectItem(77, e, 1),
+                e -> new WrapperPlayServerSetPassengers(e, new int[]{77}),
+                e -> new WrapperPlayServerSetPassengers(77, new int[]{e}),
+                e -> new WrapperPlayServerEntityMetadata(e, List.of(new EntityData<>(0, EntityDataTypes.BYTE, (byte) 0))),
+                e -> spawn(e, e == id ? subject.getUniqueId() : viewer.getUniqueId()));
+        for (var kind : kinds) {
+            String name = kind.apply(id).getClass().getSimpleName();
+            assertNull(send(kind.apply(id)), name + " about a hidden player reached a viewer who may not see them");
+            assertNotNull(send(kind.apply(other)), name + " about another entity must pass");
+        }
+        assertArrayEquals(new int[]{other}, new WrapperPlayServerSetPassengers(
+                send(new WrapperPlayServerSetPassengers(77, new int[]{id, other}))).getPassengers());
+        viewerMaySee(true);
+        for (var kind : kinds) assertNotNull(send(kind.apply(id)), "staff must get packets about the vanished player");
+        assertNotNull(packets.send(subject, new WrapperPlayServerEntityStatus(id, 28)), "the vanished player needs packets about themselves");
+    }
+
+    @Test
+    void aSpawnPacketTeachesTheEntityIdOfAnOnlinePlayer() throws Exception {
+        int newId = 91_000;
+        assertNotNull(send(new WrapperPlayServerEntityHeadLook(newId, 10f)), "control: the id is unknown at first");
+        assertNull(send(spawn(newId, subject.getUniqueId())));
+        assertNull(send(new WrapperPlayServerEntityHeadLook(newId, 10f)), "packets about the new entity id must be hidden too");
+        manager.uncachePlayer(subject);
+        assertNotNull(send(new WrapperPlayServerEntityHeadLook(newId, 10f)), "a player who left must be forgotten");
+    }
+
+    @Test
+    void staffSeeAVanishedPlayerGlowInsteadOfInvisible() throws Exception {
+        viewerMaySee(true);
+        var metadata = new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(
+                new EntityData<>(0, EntityDataTypes.BYTE, (byte) 0x22), new EntityData<>(4, EntityDataTypes.BOOLEAN, true)));
+        var got = new WrapperPlayServerEntityMetadata(send(metadata)).getEntityMetadata();
+        assertEquals((byte) 0x42, got.get(0).getValue(), "invisible off, glowing on, the other flags kept");
+        assertEquals(false, got.get(1).getValue());
+
+        manager.sendGlowMetadata(subject);
+        verify(packets.players).sendPacket(same(viewer), (PacketWrapper<?>) argThat(packet ->
+                packet instanceof WrapperPlayServerEntityMetadata glow && glow.getEntityId() == subject.getEntityId()
+                        && glow.getEntityMetadata().get(0).getValue().equals((byte) 0x40)));
+        viewerMaySee(false);
+        manager.sendGlowMetadata(subject);
+        verify(packets.players, times(1)).sendPacket(any(), any(PacketWrapper.class));
+    }
+
+    @Test
+    void silentContainersStayStillAndQuietForOthers() throws Exception {
+        openBarrel(3, 64, 7);
+        int openBarrel = state("minecraft:barrel[facing=up,open=true]"), closedBarrel = state("minecraft:barrel[facing=up,open=false]");
+        Vector3i at = new Vector3i(3, 64, 7), elsewhere = new Vector3i(9, 64, 7);
+        assertNull(send(new WrapperPlayServerBlockAction(at, 1, 1, 1)), "the lid must not move for others");
+        assertNotNull(send(new WrapperPlayServerBlockAction(elsewhere, 1, 1, 1)));
+        assertNull(send(chestSound(new Vector3d(3.5, 64.5, 7.5))), "the container must be silent for others");
+        assertNotNull(send(chestSound(new Vector3d(9.5, 64.5, 7.5))));
+        assertNotNull(packets.send(subject, new WrapperPlayServerBlockAction(at, 1, 1, 1)), "the player who opened it sees it move");
+
+        assertEquals(closedBarrel, new WrapperPlayServerBlockChange(
+                send(new WrapperPlayServerBlockChange(at, openBarrel))).getBlockId(), "others must see the barrel closed");
+        assertEquals(openBarrel, new WrapperPlayServerBlockChange(
+                send(new WrapperPlayServerBlockChange(elsewhere, openBarrel))).getBlockId());
+        int stone = state("minecraft:stone");
+        var section = new WrapperPlayServerMultiBlockChange(send(new WrapperPlayServerMultiBlockChange(new Vector3i(0, 4, 0), true,
+                new WrapperPlayServerMultiBlockChange.EncodedBlock[]{
+                        new WrapperPlayServerMultiBlockChange.EncodedBlock(openBarrel, 3, 64, 7),
+                        new WrapperPlayServerMultiBlockChange.EncodedBlock(stone, 9, 64, 7)})));
+        assertEquals(List.of(closedBarrel, stone),
+                Arrays.stream(section.getBlocks()).map(WrapperPlayServerMultiBlockChange.EncodedBlock::getBlockId).toList());
+    }
+
+    @Test
+    void sleepBarLeavesOutVanishedPlayers() throws Exception {
+        var bar = new WrapperPlayServerSystemChatMessage(true, Component.translatable("sleep.players_sleeping", Component.text(2), Component.text(3)));
+        var got = (TranslatableComponent) new WrapperPlayServerSystemChatMessage(send(bar)).getMessage();
+        assertEquals(List.of("1", "2"), got.arguments().stream().map(a -> plain(a.asComponent())).toList(), "2/3 with one vanished player is 1/2");
+        send(new WrapperPlayServerSystemChatMessage(false, Component.text("hello")));
+        assertArrayEquals(packets.before, packets.after, "other messages must pass unchanged");
+    }
+
+    @Test
+    void serverListLeavesOutVanishedPlayers() throws Exception {
+        String sample = "{\"name\":\"%s\",\"id\":\"%s\"}";
+        String status = "{\"version\":{\"name\":\"x\",\"protocol\":1},\"players\":{\"max\":20,\"online\":2,\"sample\":["
+                + sample.formatted(subject.getName(), subject.getUniqueId()) + "," + sample.formatted(viewer.getName(), viewer.getUniqueId())
+                + "]},\"description\":\"hi\"}";
+        plugin.getConfigManager().adjustServerListCount = true;
+        String got = new WrapperStatusServerResponse(packets.send(null, new WrapperStatusServerResponse(status))).getComponentJson();
+        assertTrue(got.contains("\"online\":1"), got);
+        assertFalse(got.contains(subject.getName()), got);
+        assertTrue(got.contains(viewer.getName()) && got.contains("\"description\":\"hi\"") && got.contains("\"max\":20"), got);
+        plugin.getConfigManager().adjustServerListCount = false;
+        packets.send(null, new WrapperStatusServerResponse(status));
+        assertArrayEquals(packets.before, packets.after);
+    }
+
+    /** Permission facts are unknown for a moment after a permission change. A tab entry dropped then would never come back by itself. */
+    @Test
+    void staffWithUnknownFactsAreShownThePlayerAgain() throws Exception {
+        viewerMaySee(true);
+        PlayerMock staff = spy(viewer);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject));
+        assertNull(packets.send(staff, info), "unknown facts must hide");
+        server.getScheduler().performTicks(2);
+        verify(staff).showPlayer(plugin, subject);
+
+        viewerMaySee(false);
+        PlayerMock normal = spy(viewer);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        assertNull(packets.send(normal, info));
+        server.getScheduler().performTicks(2);
+        verify(normal, never()).showPlayer(plugin, subject);
+    }
+
+    @Test
+    void unloadTakesTheListenerOut() throws Exception {
+        assertNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)), "control: loaded");
+        manager.unload();
+        assertNotNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)));
+    }
+
+    private static PlayerInfo entry(PlayerMock player) { return new PlayerInfo(new UserProfile(player.getUniqueId(), player.getName())); }
+
+    private static List<UUID> listed(PacketSendEvent event) {
+        return new WrapperPlayServerPlayerInfoUpdate(event).getEntries().stream().map(PlayerInfo::getProfileId).toList();
+    }
+
+    private static PacketWrapper<?> spawn(int id, UUID uuid) {
+        return new WrapperPlayServerSpawnEntity(id, uuid, EntityTypes.PLAYER, new Location(0, 64, 0, 0f, 0f), 0f, 0, new Vector3d(0, 0, 0));
+    }
+
+    private static PacketWrapper<?> chestSound(Vector3d at) {
+        return new WrapperPlayServerSoundEffect(Sounds.BLOCK_CHEST_OPEN, SoundCategory.BLOCK, at, 1f, 1f, 0L);
+    }
+
+    private static String plain(Component text) {
+        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(text);
+    }
+
+    /** The vanished player opens a barrel; the container session remembers its closed state for everyone else. */
+    private void openBarrel(int x, int y, int z) {
+        var block = spy(subject.getWorld().getBlockAt(x, y, z));
+        block.setType(Material.BARREL);
+        Openable closed = mock(Openable.class), open = mock(Openable.class);
+        when(open.clone()).thenReturn(closed);
+        when(closed.clone()).thenReturn(closed);
+        when(closed.getAsString(anyBoolean())).thenReturn("minecraft:barrel[facing=up,open=false]");
+        doReturn(open).when(block).getBlockData();
+        plugin.silentContainers.open(subject.getUniqueId(), Set.of(SilentContainerSessions.key(block)), block);
+    }
+}
