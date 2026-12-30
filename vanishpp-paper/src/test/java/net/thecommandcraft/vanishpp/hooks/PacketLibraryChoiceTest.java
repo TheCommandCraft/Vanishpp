@@ -76,7 +76,7 @@ class PacketLibraryChoiceTest {
         MockBukkit.createMockPlugin("packetevents");
         Vanishpp plugin = MockBukkit.load(Vanishpp.class);
         assertTrue(packetEventsHides(plugin));
-        PlayerMock viewer = server.getPlayer("Observer");
+        PlayerMock viewer = (PlayerMock) server.getPlayer("Observer");
         var bar = new WrapperPlayServerSystemChatMessage(true, Component.translatable("sleep.players_sleeping", Component.text(2), Component.text(3)));
         packets.send(viewer, bar);
         assertFalse(java.util.Arrays.equals(packets.before, packets.after), "control: the vanished player sleeps in the same world");
