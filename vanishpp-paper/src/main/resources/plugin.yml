@@ -3,9 +3,9 @@ version: '${project.version}'
 main: net.thecommandcraft.vanishpp.Vanishpp
 api-version: '1.20.6'
 authors: [ tcc ]
-description: The ultimate vanish plugin with anti-detection, hooks, and ProtocolLib support.
+description: The ultimate vanish plugin with anti-detection, hooks, and ProtocolLib or PacketEvents support.
 folia-supported: true
-softdepend: [ProtocolLib, PlaceholderAPI, dynmap, Essentials, SimpleVoiceChat, TAB, DiscordSRV, LuckPerms, WorldGuard, OpenInv, InvSeePlusPlus, Statusbot, Apollo-Bukkit, Apollo-Folia]
+softdepend: [ProtocolLib, packetevents, PlaceholderAPI, dynmap, Essentials, SimpleVoiceChat, TAB, DiscordSRV, LuckPerms, WorldGuard, OpenInv, InvSeePlusPlus, Statusbot, Apollo-Bukkit, Apollo-Folia]
 
 commands:
   vanish:
@@ -24,7 +24,7 @@ commands:
     usage: /vanishchat confirm
     aliases: [ vchat ]
   vanishignore:
-    description: Toggles the ProtocolLib missing warning on join.
+    description: Toggles the ProtocolLib/PacketEvents missing warning on join.
     usage: /vanishignore [player]
     aliases: [ vignore ]
   vanishlist:

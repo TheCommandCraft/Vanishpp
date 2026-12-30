@@ -89,8 +89,10 @@ public class Vanishpp extends JavaPlugin implements Listener {
     private final Map<UUID, Long> actionBarPausedUntil = new java.util.concurrent.ConcurrentHashMap<>();
     private final Map<UUID, Component> actionBarWarningComponent = new java.util.concurrent.ConcurrentHashMap<>();
     private boolean hasProtocolLib = false;
+    private boolean hasPacketEvents = false;
     private boolean hasPaperApi = false;
-    private ProtocolLibManager protocolLibManager;
+    /** The packet library in use, or null when neither ProtocolLib nor PacketEvents is hooked. */
+    private PacketHook packetHook;
     private List<StartupChecker.Warning> startupWarnings = new ArrayList<>();
     public volatile boolean downgradeDetected = false;
     public String downgradeFromVersion = null;
@@ -225,9 +227,16 @@ public class Vanishpp extends JavaPlugin implements Listener {
                 getLogger().log(Level.WARNING, "ProtocolLib found but failed to hook", e);
                 this.hasProtocolLib = false;
             }
+        } else if (Bukkit.getPluginManager().getPlugin("packetevents") != null) {
+            try {
+                hookPacketEvents();
+                this.hasPacketEvents = true;
+            } catch (Throwable e) {
+                getLogger().log(Level.WARNING, "PacketEvents found but failed to hook", e);
+            }
         } else {
             this.hasProtocolLib = false;
-            getLogger().warning("ProtocolLib NOT found! Advanced features (Tab scrubbing) disabled.");
+            getLogger().warning("ProtocolLib or PacketEvents NOT found! Advanced features (Tab scrubbing) disabled.");
         }
 
         // Run config sanity checks after all hooks are resolved
@@ -568,6 +577,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
             });
         }
         if (decorations != null) shutdownStep("staff decorations", decorations::stop);
+        if (packetHook != null) shutdownStep("packet hook", packetHook::unload);
         shutdownStep("voice audience", voiceAudience::close);
         if (integrationManager != null) shutdownStep("integrations", integrationManager::unregister);
         if (luckPermsHook != null) shutdownStep("LuckPerms", luckPermsHook::unload);
@@ -1025,11 +1035,17 @@ public class Vanishpp extends JavaPlugin implements Listener {
     private void hookProtocolLib() {
         ProtocolLibManager manager = new ProtocolLibManager(this);
         manager.load();
-        this.protocolLibManager = manager;
+        this.packetHook = manager;
     }
 
-    public ProtocolLibManager getProtocolLibManager() {
-        return protocolLibManager;
+    private void hookPacketEvents() {
+        PacketEventsManager manager = new PacketEventsManager(this);
+        manager.load();
+        this.packetHook = manager;
+    }
+
+    public PacketHook getPacketHook() {
+        return packetHook;
     }
 
     // --- PUBLIC API GETTERS ---
@@ -1051,6 +1067,11 @@ public class Vanishpp extends JavaPlugin implements Listener {
 
     public boolean hasProtocolLib() {
         return hasProtocolLib;
+    }
+
+    /** True when packets are filtered, through ProtocolLib or PacketEvents. */
+    public boolean hasPacketHook() {
+        return hasProtocolLib || hasPacketEvents;
     }
 
     /** True when running on Paper, Purpur, or Folia — platforms that expose the Paper API (MobGoals, etc.). */
@@ -1171,7 +1192,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
     }
 
     public void resumeVisibility(Player player) {
-        if (protocolLibManager != null) protocolLibManager.cachePlayer(player);
+        if (packetHook != null) packetHook.cachePlayer(player);
         voiceAudience.joined(player.getUniqueId());
         voiceAudience.refresh();
         refreshDecorations();
@@ -1339,7 +1360,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
                     }
                     refreshVanishFlight(vanished);
                     updateVanishVisibility(vanished);
-                    if (hasProtocolLib && protocolLibManager != null) protocolLibManager.sendGlowMetadata(vanished);
+                    if (packetHook != null) packetHook.sendGlowMetadata(vanished);
                 });
             }
         }, 10L, 10L);
@@ -1849,10 +1870,10 @@ public class Vanishpp extends JavaPlugin implements Listener {
             });
         }
         // Send explicit glow metadata after entity respawn
-        if (subjectVanished && hasProtocolLib && protocolLibManager != null) {
+        if (subjectVanished && packetHook != null) {
             vanishScheduler.runLaterEntity(subject, () -> {
                 if (subject.isOnline() && isVanished(subject))
-                    protocolLibManager.sendGlowMetadata(subject);
+                    packetHook.sendGlowMetadata(subject);
             }, 2L);
         }
     }

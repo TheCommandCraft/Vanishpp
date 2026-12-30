@@ -59,7 +59,7 @@
 update-interval: 1
 
 # Update coordinates/direction instantly when the player moves.
-# Requires ProtocolLib. Falls back to timer-only if not available.
+# Requires ProtocolLib or PacketEvents. Falls back to timer-only if not available.
 movement-update: true
 
 # Minimum time between movement-triggered refreshes (milliseconds).

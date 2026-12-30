@@ -448,11 +448,11 @@ public class PlayerListener implements Listener {
                     boolean shownSetupHeader = false;
                     for (StartupChecker.Warning w : warnings) {
                         if (w.featureList != null) {
-                            // Critical dependency warning (ProtocolLib): box format with dismiss support
+                            // Critical dependency warning (ProtocolLib or PacketEvents): box format with dismiss support
                             if (plugin.isWarningIgnored(player)) continue;
                             plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.box-top"));
                             plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.header"));
-                            plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.line"));
+                            plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.packet-library-missing-line"));
                             plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.sub"));
                             plugin.getMessageManager().sendMessage(player, lm2.getMessage("warnings.box-bottom"));
                             player.sendMessage(
@@ -462,6 +462,13 @@ public class PlayerListener implements Listener {
                                             .clickEvent(ClickEvent.openUrl(w.installUrl))
                                             .hoverEvent(HoverEvent.showText(plugin.getMessageManager().parse(
                                                     lm2.getMessage("warnings.button-download-protocollib-hover"),
+                                                    player))))
+                                    .append(Component.text("  "))
+                                    .append(plugin.getMessageManager().parse(
+                                            lm2.getMessage("warnings.button-download-packetevents"), player)
+                                            .clickEvent(ClickEvent.openUrl(StartupChecker.PACKETEVENTS_URL))
+                                            .hoverEvent(HoverEvent.showText(plugin.getMessageManager().parse(
+                                                    lm2.getMessage("warnings.button-download-packetevents-hover"),
                                                     player))))
                                     .append(Component.text("  "))
                                     .append(plugin.getMessageManager().parse(
@@ -477,7 +484,7 @@ public class PlayerListener implements Listener {
                                     plugin.getMessageManager().parse(
                                             lm2.getMessage("warnings.protocollib-missing-title"), player),
                                     plugin.getMessageManager().parse(
-                                            lm2.getMessage("warnings.protocollib-missing-subtitle"), player));
+                                            lm2.getMessage("warnings.packet-library-missing-subtitle"), player));
                             player.showTitle(title);
                             player.playSound(player.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 2.0f, 0.5f);
                         } else {
@@ -593,8 +600,8 @@ public class PlayerListener implements Listener {
         org.bukkit.permissions.PermissionAttachment att = invseeAttachments.remove(uuid);
         if (att != null) att.remove();
         plugin.cleanupPlayerCache(uuid);
-        if (plugin.getProtocolLibManager() != null) {
-            plugin.getProtocolLibManager().uncachePlayer(event.getPlayer());
+        if (plugin.getPacketHook() != null) {
+            plugin.getPacketHook().uncachePlayer(event.getPlayer());
         }
     }
 
@@ -1003,8 +1010,8 @@ public class PlayerListener implements Listener {
         Player player = event.getPlayer();
         // The respawned player may carry a new entity id; refresh the packet-listener cache.
         plugin.getVanishScheduler().runLaterEntity(player, () -> {
-            if (player.isOnline() && plugin.getProtocolLibManager() != null)
-                plugin.getProtocolLibManager().cachePlayer(player);
+            if (player.isOnline() && plugin.getPacketHook() != null)
+                plugin.getPacketHook().cachePlayer(player);
         }, 1L);
         if (!plugin.isVanished(player)) return;
         plugin.getVanishScheduler().runLaterEntity(player, () -> {
@@ -1083,8 +1090,8 @@ public class PlayerListener implements Listener {
 
         event.setCancelled(true);
 
-        if (plugin.hasProtocolLib()) {
-            // Register the block key(s) BEFORE opening so ProtocolLib suppression is already
+        if (plugin.hasPacketHook()) {
+            // Register the block key(s) BEFORE opening so packet suppression is already
             // active when Container.startOpen() fires its BLOCK_ACTION and sound packets.
             // A double chest is two independent tile entities (one per half), each firing its
             // own block_action broadcast — both halves' positions must be registered, not just
@@ -1125,7 +1132,7 @@ public class PlayerListener implements Listener {
                 silentChestViewers.remove(player.getUniqueId());
             }
         } else {
-            // No ProtocolLib: use spectator mode fallback, warn player
+            // No packet library: use spectator mode fallback, warn player
             GameMode original = player.getGameMode();
             if (original != GameMode.SPECTATOR) {
                 silentChestViewers.put(player.getUniqueId(), original);
@@ -1143,6 +1150,12 @@ public class PlayerListener implements Listener {
                                 .clickEvent(ClickEvent.openUrl("https://github.com/dmulloy2/ProtocolLib/releases/"))
                                 .hoverEvent(HoverEvent.showText(net.kyori.adventure.text.Component.text(
                                         "Click to open SpigotMC download page", NamedTextColor.GRAY))))
+                        .append(net.kyori.adventure.text.Component.text(" or ", NamedTextColor.YELLOW))
+                        .append(net.kyori.adventure.text.Component.text("[PacketEvents]", NamedTextColor.AQUA,
+                                TextDecoration.UNDERLINED)
+                                .clickEvent(ClickEvent.openUrl(StartupChecker.PACKETEVENTS_URL))
+                                .hoverEvent(HoverEvent.showText(net.kyori.adventure.text.Component.text(
+                                        "Click to open its GitHub download page", NamedTextColor.GRAY))))
                         .append(net.kyori.adventure.text.Component.text(" to move items in silent chests.", NamedTextColor.YELLOW));
                 player.sendMessage(msg);
             } else {
@@ -1161,12 +1174,12 @@ public class PlayerListener implements Listener {
         GameMode gm = silentChestViewers.remove(uuid);
         var closing = plugin.silentContainers.close(uuid);
 
-        // No sync-back needed: with ProtocolLib we open the real inventory directly,
+        // No sync-back needed: with a packet library we open the real inventory directly,
         // so all changes are already live. With the spectator fallback we also open
         // the real inventory, so no copy is required in either path.
 
         if (p.isOnline()) {
-            // Restore game mode only if we switched to spectator (non-ProtocolLib fallback path).
+            // Restore game mode only if we switched to spectator (fallback path without a packet library).
             // Fly is restored unconditionally when the stored mode requires it — do NOT gate
             // on isVanished() here because the player may have unvanished while the chest was open.
             if (gm != GameMode.SPECTATOR && p.getGameMode() == GameMode.SPECTATOR) {
@@ -1175,7 +1188,7 @@ public class PlayerListener implements Listener {
             }
         }
 
-        // Delay removal so ProtocolLib still suppresses close animation + sound packets
+        // Delay removal so the packet library still suppresses close animation + sound packets
         // that fire AFTER InventoryCloseEvent. This has to be generous, not just a couple
         // of ticks: the immediate close triggers one block_action broadcast, but vanilla's
         // periodic per-tick opener-count recheck (ContainerOpenersCounter) independently

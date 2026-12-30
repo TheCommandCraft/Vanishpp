@@ -71,9 +71,9 @@ public class VanishHelpCommand implements CommandExecutor, TabCompleter {
                     "Use '/vperms reload' to reload permission data. Works with offline players."
             }),
             Map.entry("vanishignore", new String[]{
-                    "Toggle the ProtocolLib missing warning on join.",
+                    "Toggle the ProtocolLib/PacketEvents missing warning on join.",
                     "/vignore [player]",
-                    "Stops showing the 'ProtocolLib not installed' warning. Omit player for yourself."
+                    "Stops showing the 'ProtocolLib or PacketEvents not installed' warning. Omit player for yourself."
             }),
             Map.entry("vanishchat", new String[]{
                     "Confirm sending a chat message while vanished.",

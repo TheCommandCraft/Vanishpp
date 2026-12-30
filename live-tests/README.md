@@ -5,6 +5,9 @@ bot players ([mineflayer](https://github.com/PrismarineJS/mineflayer)). They che
 and shows, not what the plugin's Java code believes it did. A hook that never fires, a wrong API or a
 packet that slips through fails a test even when no error is logged.
 
+`19-packetevents.js` runs the tests about packet features again with PacketEvents in place of ProtocolLib, and
+`11-without-protocollib.js` checks what works with neither.
+
 One server and one pool of bots serve the whole run. The server runs on `127.0.0.1` on the same machine. GitHub
 Actions runs the tests on every pull request and on every push to `main`.
 
@@ -78,7 +81,7 @@ Helpers:
 
 Start each test with a control step that shows the check can fail. For example, confirm the observer sees the
 player before checking that they are hidden. Then add a mutant for the feature to `mutants.js`. A test also
-fails if the server logs a Vanish++, ProtocolLib or helper error while it runs.
+fails if the server logs a Vanish++, ProtocolLib, PacketEvents or helper error while it runs.
 
 `helper/` is a small test-only plugin. It provides a command that suggests every online name, the way a
 careless plugin does, and console probes for server-side facts the bots cannot see.

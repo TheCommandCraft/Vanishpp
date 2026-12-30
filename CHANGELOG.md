@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+**Priority:** feature
+
+### Added
+- **PacketEvents works in place of ProtocolLib.** Everything Vanish++ does through ProtocolLib now also works with the PacketEvents plugin (2.15.1 or newer): name completion in other plugins' commands, the staff glow, silent containers, the sleep count and the rest. Install either one. With both, Vanish++ keeps using ProtocolLib, and nothing changes for servers that already have it.
+
+### Changed
+- **The missing-dependency warning only shows when neither ProtocolLib nor PacketEvents is installed**, and it names and links both.
+
 ## [1.2.4] - 2026-12-13
 
 **Priority:** feature

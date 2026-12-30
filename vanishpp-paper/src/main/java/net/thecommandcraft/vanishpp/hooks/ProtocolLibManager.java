@@ -18,7 +18,7 @@ import org.bukkit.entity.Player;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-public class ProtocolLibManager {
+public class ProtocolLibManager implements PacketHook {
 
     private final Vanishpp plugin;
     private long lastPlayerInfoWarning;
@@ -41,12 +41,12 @@ public class ProtocolLibManager {
      */
     private final Map<Integer, UUID> playerEntityIds = new ConcurrentHashMap<>();
 
-    /** Records a player's current entity id. Safe to call repeatedly. */
+    @Override
     public void cachePlayer(Player player) {
         if (player != null) playerEntityIds.put(player.getEntityId(), player.getUniqueId());
     }
 
-    /** Forgets every entity id ever recorded for a quitting player. */
+    @Override
     public void uncachePlayer(Player player) {
         if (player == null) return;
         UUID uuid = player.getUniqueId();
@@ -65,6 +65,11 @@ public class ProtocolLibManager {
                 && !plugin.getPermissionManager().canSee(observer, subject);
     }
 
+    /** ProtocolLib removes the listeners of a disabled plugin by itself. */
+    @Override
+    public void unload() {}
+
+    @Override
     public void load() {
         if (Bukkit.getPluginManager().getPlugin("ProtocolLib") == null)
             return;
@@ -553,34 +558,9 @@ public class ProtocolLibManager {
                                         return;
                                     net.kyori.adventure.text.Component component =
                                             com.comphenix.protocol.wrappers.AdventureComponentConverter.fromWrapper(wrapped);
-                                    if (!(component instanceof net.kyori.adventure.text.TranslatableComponent tc))
+                                    net.kyori.adventure.text.Component fixed = SleepStatusPolicy.rewrite(component, vanishedHere);
+                                    if (fixed == null)
                                         return;
-                                    if (!"sleep.players_sleeping".equals(tc.key()))
-                                        return;
-                                    // arguments() (TranslationArgument), not the older args(): newer
-                                    // Adventure builds bundled with Paper/Purpur no longer have args(),
-                                    // which threw NoSuchMethodError here on every sleep message.
-                                    java.util.List<net.kyori.adventure.text.Component> args = new java.util.ArrayList<>();
-                                    for (net.kyori.adventure.text.TranslationArgument a : tc.arguments())
-                                        args.add(a.asComponent());
-                                    if (args.size() < 2)
-                                        return;
-                                    int numerator = 0;
-                                    int denominator = 0;
-                                    try {
-                                        numerator = Integer.parseInt(adventurePlain(args.get(0)));
-                                        denominator = Integer.parseInt(adventurePlain(args.get(1)));
-                                    } catch (NumberFormatException nfe) {
-                                        return;
-                                    }
-                                    int[] newArgs = ProtocolLibManager.rewriteSleepingArgs(numerator, denominator, vanishedHere);
-                                    if (newArgs == null)
-                                        return;
-
-                                    net.kyori.adventure.text.Component fixed = net.kyori.adventure.text.Component.translatable(
-                                            tc.key(), tc.style(), java.util.Arrays.asList(
-                                                    net.kyori.adventure.text.Component.text(newArgs[0]),
-                                                    net.kyori.adventure.text.Component.text(newArgs[1])));
                                     packet.getChatComponents().write(0,
                                             com.comphenix.protocol.wrappers.AdventureComponentConverter.fromComponent(fixed));
                                 } catch (Exception | LinkageError e) {
@@ -614,26 +594,9 @@ public class ProtocolLibManager {
         return count;
     }
 
-    /**
-     * Pure decision logic for rewriting the {@code sleep.players_sleeping} action-bar component args,
-     * extracted out of the packet listener so it can be unit-tested without ProtocolLib. A vanished
-     * player counts in both the numerator (via {@code fauxSleeping}) and the denominator (via
-     * {@code activePlayers}), so to show e.g. "1/2" instead of "2/3" we subtract the vanished count
-     * from both. Never lets either number drop below 1, and returns null when nothing needs to change.
-     */
+    /** See {@link SleepStatusPolicy#rewriteArgs}. */
     static int[] rewriteSleepingArgs(int numerator, int denominator, int vanishedCount) {
-        if (vanishedCount <= 0)
-            return null;
-        int newNum = Math.max(1, numerator - vanishedCount);
-        int newDen = Math.max(1, denominator - vanishedCount);
-        if (newNum == numerator && newDen == denominator)
-            return null;
-        return new int[]{newNum, newDen};
-    }
-
-    /** Serializes a simple adventure component (text or translatable-with-text-args) to its plain text. */
-    private static String adventurePlain(net.kyori.adventure.text.Component c) {
-        return net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(c);
+        return SleepStatusPolicy.rewriteArgs(numerator, denominator, vanishedCount);
     }
 
     /**
@@ -641,6 +604,7 @@ public class ProtocolLibManager {
      * This forces the client to render the glow outline without waiting for a natural
      * metadata change (like sneaking).
      */
+    @Override
     public void sendGlowMetadata(Player vanished) {
         if (!ProtocolLibManager.this.plugin.getConfigManager().staffGlowEnabled) return;
         try {

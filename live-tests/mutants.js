@@ -8,6 +8,7 @@ const P = 'vanishpp-paper/src/main/java/net/thecommandcraft/vanishpp/';
 const MAIN = P + 'Vanishpp.java';
 const LISTENER = P + 'listeners/PlayerListener.java';
 const PLM = P + 'hooks/ProtocolLibManager.java';
+const SLEEP = P + 'hooks/SleepStatusPolicy.java';
 const HIDER = P + 'utils/PluginHider.java';
 const PERMS = P + 'config/PermissionManager.java';
 const VCONFIG = P + 'commands/VanishConfigCommand.java';
@@ -185,7 +186,7 @@ const edits = [
   { file: MAIN, find: '            player.removePotionEffect(PotionEffectType.NIGHT_VISION);\n',
     replace: `            if (${on('night-vision-removal')}) player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 1, 0, false, false), true);\n            else player.removePotionEffect(PotionEffectType.NIGHT_VISION);\n` },
   { file: MAIN, find: '            if (restorePreNV) {', replace: `            if (restorePreNV && !${on('night-vision-restore')}) {` },
-  { file: PLM, find: '        if (vanishedCount <= 0)\n            return null;', replace: `        if (vanishedCount <= 0 || ${on('sleep-bar')})\n            return null;` },
+  { file: SLEEP, find: '        if (vanishedCount <= 0)\n            return null;', replace: `        if (vanishedCount <= 0 || ${on('sleep-bar')})\n            return null;` },
   { file: MAIN, find: '        try {\n            player.setSleepingIgnored(true);\n        } catch (Throwable ignored) {\n        }',
     replace: `        try {\n            if (!${on('sleep-ignored')}) player.setSleepingIgnored(true);\n        } catch (Throwable ignored) {\n        }` },
   { file: LISTENER, find: '        if (!isContainer) return;', replace: `        if (!isContainer || ${on('chest-vanilla-open')}) return;` },

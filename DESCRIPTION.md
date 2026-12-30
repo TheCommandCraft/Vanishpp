@@ -38,7 +38,7 @@ Most plugins just hide you visually. **Vanish++ removes you physically.**
 <summary><b>📶 Deep Protocol Invisibility (Packet-Level Hiding)</b></summary>
 <br>
 
-We hook directly into the server protocol to scrub your existence from clients. *(Requires ProtocolLib)*
+We hook directly into the server protocol to scrub your existence from clients. *(Requires ProtocolLib or PacketEvents)*
 
 *   **Nuclear Tab-Completion Scrubbing:** If a normal player tries to Tab-Complete your name in Chat, Vanilla Commands, or Plugin Commands, **you are not there**. Your name is stripped from the packet sent to the client.
 *   **Server List Hiding:** The player count in the multiplayer server list is mathematically adjusted. If you are the only one online, the server says "0/20".
@@ -89,10 +89,10 @@ We hook directly into the server protocol to scrub your existence from clients. 
     *   *Want absolute peace?* Disable "Can Hit Entities".
     *   *Afraid of leaking info?* Enable "Chat Confirmation".
     *   *Need to drop items?* Enable "Can Drop Items".
-*   **Vanish Scoreboard (`/vscoreboard`):** A fully configurable sidebar scoreboard shown automatically when you vanish. Displays world, TPS, player counts, real-time coordinates and direction, biome, ping, health, food, armor, time (24h or 12h, with optional AM/PM), and more. Coordinates refresh the instant you move via packet-level ProtocolLib listening — no tick lag. Supports all built-in placeholders plus full PlaceholderAPI. Column separators (`|`) are auto-aligned regardless of label length. Configured in `scoreboards.yml`, reloads with `/vreload`.
+*   **Vanish Scoreboard (`/vscoreboard`):** A fully configurable sidebar scoreboard shown automatically when you vanish. Displays world, TPS, player counts, real-time coordinates and direction, biome, ping, health, food, armor, time (24h or 12h, with optional AM/PM), and more. Coordinates refresh the instant you move via packet-level ProtocolLib or PacketEvents listening — no tick lag. Supports all built-in placeholders plus full PlaceholderAPI. Column separators (`|`) are auto-aligned regardless of label length. Configured in `scoreboards.yml`, reloads with `/vreload`.
 *   **Heartbeat Synchronization:** Changed a permission in LuckPerms? Promoted someone via Console? The **Heartbeat Task** refreshes visuals instantly. No relogging required.
 *   **Setup Advisor:** On every startup, the plugin scans the active config and warns you if a hook is enabled but its dependency is missing, or if a PlaceholderAPI placeholder is used without PlaceholderAPI installed. Warnings are printed to the console *and* shown in-chat to all staff with `vanishpp.see` — so you always know when your setup is incomplete.
-*   **Dependency Warnings:** The plugin intelligently warns admins if ProtocolLib is missing, but allows you to silence these warnings permanently with `/vignore`.
+*   **Dependency Warnings:** The plugin intelligently warns admins if both ProtocolLib and PacketEvents are missing, but allows you to silence these warnings permanently with `/vignore`.
 *   **Accidental Chat Prevention:** If enabled, typing in chat blocks the message and asks you to confirm with `/vchat confirm`. Never leak your presence by accident again. Compatible with chat formatting plugins like LuckPerms Chat and HoverChat — their prefixes, hover text, and click events are preserved on both the seer-only relay and the confirmed send.
 *   **Async Data Persistence:** State writes run asynchronously in acceptance order and are drained during clean shutdown. Completed writes survive restarts; failed reads never become authoritative unvanish decisions.
 *   **Native Velocity Proxy Plugin:** The companion `vanishpp-velocity` plugin provides a dedicated real-time messaging channel between all Paper servers and Velocity. Vanish state, config changes, and `/vanishreload` propagate network-wide instantly. Timed rule expiry notifications are delivered to the server the player is currently on — no reconnect required. Enable `proxy.enabled` only on secured Velocity backends with the companion installed, then restart Paper. Upgrade both jars together. Standalone servers leave this disabled and do not register the proxy control channel.
@@ -201,7 +201,7 @@ Vanish++ is built for modern ecosystems.
 
 **Requirements:**
 *   **Java 21**
-*   **ProtocolLib 5.3.0+** (Highly Recommended for Stealth)
+*   **ProtocolLib 5.3.0+** or **PacketEvents 2.15.1+** (Highly Recommended for Stealth)
 
 **Storage (Optional):**
 *   **YAML** (Default) - File-based storage, built-in
