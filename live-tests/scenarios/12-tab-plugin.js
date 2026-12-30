@@ -12,17 +12,20 @@ const TAB_SUPPORTS = ['1.21.5', '1.21.6', '1.21.7', '1.21.8', '1.21.9', '1.21.10
 const needsTab = t => { if (!TAB_SUPPORTS.includes(t.mc)) t.skip(`TAB 6.2.1 doesn't support ${t.mc}`); };
 const GROUPS = '_DEFAULT_:\n  tabprefix: "&bTAB "\n  tagprefix: "&bTAB "\n  customtabname: "%player%"\n  tabsuffix: ""\n  tagsuffix: ""\n';
 
+/** Restarts the server with TAB, and with or without the other plugins that `opts` names. */
+async function startWithTab(t, { without, extra = [] } = {}) {
+  needsTab(t);
+  await t.restartServer({ without, extra: [TAB_JAR, ...extra], files: { 'plugins/TAB/groups.yml': GROUPS } });
+  const since = t.server.lines.slice(t.server.startedAt);
+  t.check(since.some(l => /\[TAB\] Enabled in/.test(l) || /\[TAB\].*(Enabling|enabled)/i.test(l)), 'TAB did not load');
+}
+
 module.exports = [
   {
     name: 'TAB plugin: the server restarts with TAB',
     guard: true, // setup step; its control is the check that TAB really loaded
     timeout: 300000,
-    async run(t) {
-      needsTab(t);
-      await t.restartServer({ extra: [TAB_JAR], files: { 'plugins/TAB/groups.yml': GROUPS } });
-      const since = t.server.lines.slice(t.server.startedAt);
-      t.check(since.some(l => /\[TAB\] Enabled in/.test(l) || /\[TAB\].*(Enabling|enabled)/i.test(l)), 'TAB did not load');
-    },
+    run: t => startWithTab(t),
   },
   {
     name: 'TAB plugin: staff see [V] and [VANISHED] in front of TAB\'s prefixes, which come back unchanged; others learn nothing',
@@ -94,3 +97,4 @@ module.exports = [
     },
   },
 ];
+module.exports.startWithTab = startWithTab;

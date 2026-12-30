@@ -3,6 +3,7 @@
 // something Vanish++ does through a packet library runs again, and ProtocolLib comes back for later tests.
 const path = require('path');
 const PE_JAR = path.join(__dirname, '..', '.cache', 'packetevents-spigot-2.15.1.jar');
+const tab = require('./12-tab-plugin.js');
 const HOOKED = /\[Vanishpp\] Hooked into PacketEvents/;
 
 /** What a staff member is told about a missing packet library when they join: the chat lines and the subtitle. */
@@ -39,6 +40,13 @@ module.exports = [
   },
   // The mutants patch the ProtocolLib code and the code both share, and are checked once, on the originals.
   ...again.map(test => ({ ...test, guard: true, name: 'PacketEvents: ' + test.name })),
+  {
+    name: 'PacketEvents: the server restarts with PacketEvents and TAB',
+    guard: true,
+    timeout: 300000,
+    run: t => tab.startWithTab(t, { without: ['ProtocolLib'], extra: [PE_JAR] }),
+  },
+  ...tab.slice(1, -1).map(test => ({ ...test, guard: true, name: 'PacketEvents: ' + test.name })),
   {
     name: 'PacketEvents: with both installed Vanish++ uses ProtocolLib only',
     guard: true,
