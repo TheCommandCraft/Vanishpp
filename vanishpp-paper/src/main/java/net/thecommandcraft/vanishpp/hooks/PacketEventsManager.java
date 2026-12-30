@@ -10,7 +10,6 @@ import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
-import com.github.retrooper.packetevents.util.Vector3d;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
 import com.github.retrooper.packetevents.wrapper.play.server.*;
@@ -34,17 +33,24 @@ import java.util.logging.Level;
  * The PacketEvents counterpart of {@link ProtocolLibManager}: filters the same packets, used when ProtocolLib is not
  * installed.
  *
- * <p>Everything here runs on network threads. It reads only concurrent state and the published permission facts, and
- * never the world. PacketEvents gives every viewer their own copy of a packet, so changing one never affects others.
+ * <p>The packet filters run on network threads. They read only concurrent state that the server's own threads publish
+ * (who is online and in which world, the permission facts, the silent containers), never a player or the world, and take
+ * no lock. PacketEvents gives every viewer their own copy of a packet, so changing one never affects others.
  */
 public class PacketEventsManager extends PacketListenerAbstract implements PacketHook {
     private static final long WARNING_INTERVAL_MS = 600_000L;
     private static final int FLAGS_INDEX = 0, SILENT_INDEX = 4;
     private static final byte INVISIBLE = 0x20, GLOWING = 0x40;
 
+    /** Volume, pitch and seed: what follows the position in a sound packet. */
+    private static final int SOUND_TAIL = 4 + 4 + 8, SOUND_POSITION = 3 * 4;
+
+    private record Online(String name, UUID world) {}
     private record Pair(UUID viewer, UUID subject) {}
 
     private final Vanishpp plugin;
+    /** The online players, updated when they join, respawn, change world or leave. */
+    private final Map<UUID, Online> online = new ConcurrentHashMap<>();
     /** Player entity id -> player UUID, for online players only (never NPCs). */
     private final Map<Integer, UUID> playerEntityIds = new ConcurrentHashMap<>();
     private final Map<String, Long> lastFailures = new ConcurrentHashMap<>();
@@ -59,7 +65,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     public void load() {
         if (!Bukkit.getPluginManager().isPluginEnabled("packetevents"))
             throw new IllegalStateException("PacketEvents is installed but disabled");
-        for (Player online : Bukkit.getOnlinePlayers()) cachePlayer(online);
+        for (Player player : Bukkit.getOnlinePlayers()) cachePlayer(player);
         PacketEvents.getAPI().getEventManager().registerListener(this);
         plugin.getLogger().info("Hooked into PacketEvents.");
     }
@@ -72,14 +78,18 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     @Override
     public void cachePlayer(Player player) {
-        if (player != null) playerEntityIds.put(player.getEntityId(), player.getUniqueId());
+        if (player == null) return;
+        online.put(player.getUniqueId(), new Online(player.getName().toLowerCase(Locale.ROOT), player.getWorld().getUID()));
+        playerEntityIds.put(player.getEntityId(), player.getUniqueId());
     }
 
     @Override
     public void uncachePlayer(Player player) {
         if (player == null) return;
         UUID uuid = player.getUniqueId();
+        online.remove(uuid);
         playerEntityIds.values().removeIf(uuid::equals);
+        showingAgain.removeIf(pair -> pair.viewer().equals(uuid) || pair.subject().equals(uuid));
     }
 
     @Override
@@ -110,11 +120,16 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     /**
      * Runs one filter. PacketEvents writes a packet again as soon as anyone has read it through a wrapper, so the
-     * wrapper of an unchanged packet is dropped: the client then gets the server's own bytes.
+     * wrapper of an unchanged packet is dropped: the client then gets the server's own bytes. A wrapper another plugin
+     * used before may hold changes that are not in those bytes yet, so it is written first and then kept.
      */
     private void filter(PacketSendEvent event, String operation, boolean cancelOnFailure, Filter filter) {
         PacketWrapper<?> previous = event.getLastUsedWrapper();
         try {
+            if (previous != null) {
+                ByteBufHelper.writerIndex(event.getByteBuf(), ByteBufHelper.readerIndex(event.getByteBuf()));
+                previous.write();
+            }
             if (filter.apply(event)) event.markForReEncode(true);
             else event.setLastUsedWrapper(previous);
         } catch (Exception | LinkageError error) {
@@ -147,24 +162,29 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     }
 
     /**
-     * Permission facts are unknown for a moment after a permission change. The server sends a tab entry or a spawn only
-     * once, so when one was dropped for that reason, the player is shown again after a live permission check.
+     * The published permission facts can be missing or old for a moment after a permission change. The server sends a tab
+     * entry or a spawn only once, so after dropping one, a live check follows on the viewer's own thread. If the viewer
+     * may see the player after all, the facts are published again and the server is made to send the player again.
      */
-    private void showAgainIfUnknown(PacketSendEvent event, UUID subject) {
+    private void showAgainIfAllowed(PacketSendEvent event, UUID subject) {
         Player viewer = event.getPlayer();
         if (viewer == null) return;
-        UUID viewerId = viewer.getUniqueId();
-        if (plugin.voiceAudience.facts(viewerId) != null && plugin.voiceAudience.facts(subject) != null) return;
-        Pair pair = new Pair(viewerId, subject);
+        Pair pair = new Pair(event.getUser().getUUID(), subject);
         if (!showingAgain.add(pair)) return;
         plugin.getVanishScheduler().runEntity(viewer, () -> {
-            showingAgain.remove(pair);
             Player target = Bukkit.getPlayer(subject);
-            if (target == null || !viewer.isOnline() || !plugin.getPermissionManager().canSee(viewer, target)) return;
+            if (target == null || !viewer.isOnline() || !plugin.getPermissionManager().canSee(viewer, target)) {
+                showingAgain.remove(pair);
+                return;
+            }
             plugin.voiceAudience.publish(viewer);
             plugin.voiceAudience.publish(target);
-            viewer.hidePlayer(plugin, target);
-            plugin.showTo(viewer, target);
+            plugin.getVanishScheduler().runLaterEntity(viewer, () -> {
+                showingAgain.remove(pair);
+                if (!viewer.isOnline() || !target.isOnline() || !plugin.voiceAudience.canSee(pair.viewer(), subject)) return;
+                viewer.hidePlayer(plugin, target);
+                plugin.showTo(viewer, target);
+            }, 1L);
         }, () -> showingAgain.remove(pair));
     }
 
@@ -176,12 +196,12 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             UUID uuid = packet.readUUID();
             if (EntityTypes.getById(event.getServerVersion().toClientVersion(), packet.readVarInt()) != EntityTypes.PLAYER) return null;
             // Learned here as well as at join, because this packet can go out first. NPCs are not online players.
-            if (Bukkit.getPlayer(uuid) != null) playerEntityIds.put(entityId, uuid);
+            if (online.containsKey(uuid)) playerEntityIds.put(entityId, uuid);
             return uuid;
         });
         if (mustHide(event, subject)) {
             event.setCancelled(true);
-            showAgainIfUnknown(event, subject);
+            showAgainIfAllowed(event, subject);
         }
         return false;
     }
@@ -251,12 +271,12 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     private boolean filterPlayerInfo(PacketSendEvent event) {
         if (!plugin.getConfigManager().hideFromTabList || plugin.getRawVanishedPlayers().isEmpty()) return false;
         var packet = new WrapperPlayServerPlayerInfoUpdate(event);
+        List<UUID> hidden = new ArrayList<>();
         var result = VanishPlayerInfoPolicy.filter(packet.getEntries(),
-                WrapperPlayServerPlayerInfoUpdate.PlayerInfo::getProfileId, id -> mustHide(event, id));
+                WrapperPlayServerPlayerInfoUpdate.PlayerInfo::getProfileId, id -> mustHide(event, id) && hidden.add(id));
         if (!result.changed()) return false;
         if (packet.getActions().contains(WrapperPlayServerPlayerInfoUpdate.Action.ADD_PLAYER))
-            for (var entry : packet.getEntries())
-                if (mustHide(event, entry.getProfileId())) showAgainIfUnknown(event, entry.getProfileId());
+            for (UUID subject : hidden) showAgainIfAllowed(event, subject);
         if (result.cancel()) event.setCancelled(true);
         packet.setEntries(result.kept());
         return true;
@@ -264,11 +284,12 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     private boolean filterSuggestions(PacketSendEvent event) {
         if (plugin.getRawVanishedPlayers().isEmpty()) return false;
+        Set<String> hidden = new HashSet<>();
+        online.forEach((uuid, player) -> { if (mustHide(event, uuid)) hidden.add(player.name()); });
+        if (hidden.isEmpty()) return false;
         var packet = new WrapperPlayServerTabComplete(event);
-        var kept = packet.getCommandMatches().stream().filter(match -> {
-            Player named = Bukkit.getPlayerExact(match.getText());
-            return named == null || !mustHide(event, named.getUniqueId());
-        }).toList();
+        var kept = packet.getCommandMatches().stream()
+                .filter(match -> !hidden.contains(match.getText().toLowerCase(Locale.ROOT))).toList();
         if (kept.size() == packet.getCommandMatches().size()) return false;
         packet.setCommandMatches(kept);
         return true;
@@ -280,25 +301,27 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         var packet = new WrapperStatusServerResponse(event);
         JsonObject status = packet.getComponent();
         if (!(status.get("players") instanceof JsonObject players)) return false;
+        boolean changed = false;
         if (players.get("sample") instanceof JsonArray sample) {
             JsonArray kept = new JsonArray();
             for (JsonElement player : sample)
                 if (!plugin.isVanished(UUID.fromString(player.getAsJsonObject().get("id").getAsString()))) kept.add(player);
+            changed = kept.size() != sample.size();
             players.add("sample", kept);
         }
-        players.addProperty("online", plugin.getPermissionManager().publicOnlineCount());
+        long visible = online.keySet().stream().filter(uuid -> !plugin.isVanished(uuid)).count();
+        if (!changed && players.get("online") != null && players.get("online").getAsLong() == visible) return false;
+        players.addProperty("online", visible);
         packet.setComponent(status);
         return true;
     }
 
     private boolean filterSleepStatus(PacketSendEvent event) {
-        Player viewer = event.getPlayer();
-        if (viewer == null) return false;
+        Online viewer = online.get(event.getUser().getUUID());
+        if (viewer == null || plugin.getRawVanishedPlayers().isEmpty()) return false;
         int vanished = 0;
-        for (UUID uuid : plugin.getRawVanishedPlayers()) {
-            Player player = Bukkit.getPlayer(uuid);
-            if (player != null && player.getWorld().equals(viewer.getWorld())) vanished++;
-        }
+        for (var player : online.entrySet())
+            if (player.getValue().world().equals(viewer.world()) && plugin.isVanished(player.getKey())) vanished++;
         if (vanished == 0) return false;
         var packet = new WrapperPlayServerSystemChatMessage(event);
         Component fixed = SleepStatusPolicy.rewrite(packet.getMessage(), vanished);
@@ -309,40 +332,39 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     // ── Silent containers ──
 
-    private boolean suppressed(Player viewer, int x, int y, int z) {
-        return plugin.silentContainers.suppress(viewer.getUniqueId(), viewer.getWorld().getUID(), x, y, z);
+    private boolean suppressed(PacketSendEvent event, Online viewer, int x, int y, int z) {
+        return plugin.silentContainers.suppress(event.getUser().getUUID(), viewer.world(), x, y, z);
     }
 
     /** Lid animations and sounds at a container that is open silently. */
     private boolean filterContainer(PacketSendEvent event, PacketType.Play.Server type) {
-        Player viewer = event.getPlayer();
+        Online viewer = online.get(event.getUser().getUUID());
         if (viewer == null || plugin.silentlyOpenedBlocks.isEmpty()) return false;
-        Vector3i at;
-        if (type == PacketType.Play.Server.BLOCK_ACTION) at = peek(event, PacketWrapper::readBlockPosition);
-        else {
-            Vector3d sound = new WrapperPlayServerSoundEffect(event).getPosition();
-            at = new Vector3i((int) Math.floor(sound.x), (int) Math.floor(sound.y), (int) Math.floor(sound.z));
-        }
-        if (suppressed(viewer, at.x, at.y, at.z)) event.setCancelled(true);
+        Vector3i at = peek(event, type == PacketType.Play.Server.BLOCK_ACTION ? PacketWrapper::readBlockPosition : packet -> {
+            // Eighths of a block as integers, counted from the end; the wrapper rounds them at large coordinates.
+            ByteBufHelper.skipBytes(packet.buffer, ByteBufHelper.readableBytes(packet.buffer) - SOUND_TAIL - SOUND_POSITION);
+            return new Vector3i(packet.readInt() >> 3, packet.readInt() >> 3, packet.readInt() >> 3);
+        });
+        if (suppressed(event, viewer, at.x, at.y, at.z)) event.setCancelled(true);
         return false;
     }
 
     /** Barrels show whether they are open in their block state: others keep the closed one. */
     private boolean filterBlocks(PacketSendEvent event, PacketType.Play.Server type) {
-        Player viewer = event.getPlayer();
+        Online viewer = online.get(event.getUser().getUUID());
         if (viewer == null || plugin.silentlyOpenedBlocks.isEmpty()) return false;
         var version = event.getServerVersion().toClientVersion();
         if (type == PacketType.Play.Server.BLOCK_CHANGE) {
             var packet = new WrapperPlayServerBlockChange(event);
             Vector3i at = packet.getBlockPosition();
-            BlockData closed = closedBarrel(viewer, at.x, at.y, at.z);
+            BlockData closed = closedBarrel(event, viewer, at.x, at.y, at.z);
             if (closed == null || packet.getBlockState().getType() != StateTypes.BARREL) return false;
             packet.setBlockState(SpigotConversionUtil.fromBukkitBlockData(closed));
             return true;
         }
         boolean changed = false;
         for (var block : new WrapperPlayServerMultiBlockChange(event).getBlocks()) {
-            BlockData closed = closedBarrel(viewer, block.getX(), block.getY(), block.getZ());
+            BlockData closed = closedBarrel(event, viewer, block.getX(), block.getY(), block.getZ());
             if (closed == null || block.getBlockState(version).getType() != StateTypes.BARREL) continue;
             block.setBlockState(SpigotConversionUtil.fromBukkitBlockData(closed));
             changed = true;
@@ -350,8 +372,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         return changed;
     }
 
-    private BlockData closedBarrel(Player viewer, int x, int y, int z) {
-        return suppressed(viewer, x, y, z) ? plugin.silentContainers.closedBarrel(viewer.getWorld().getUID(), x, y, z) : null;
+    private BlockData closedBarrel(PacketSendEvent event, Online viewer, int x, int y, int z) {
+        return suppressed(event, viewer, x, y, z) ? plugin.silentContainers.closedBarrel(viewer.world(), x, y, z) : null;
     }
 
     /** One warning with a stack trace every 10 minutes per kind: this runs per packet, so it must not spam the log. */

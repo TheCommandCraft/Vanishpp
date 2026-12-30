@@ -1048,6 +1048,11 @@ public class Vanishpp extends JavaPlugin implements Listener {
         return packetHook;
     }
 
+    /** The hook when ProtocolLib is in use, otherwise null. */
+    public ProtocolLibManager getProtocolLibManager() {
+        return hasProtocolLib ? (ProtocolLibManager) packetHook : null;
+    }
+
     // --- PUBLIC API GETTERS ---
     public boolean isVanished(Player player) {
         return vanishedPlayers.contains(player.getUniqueId());

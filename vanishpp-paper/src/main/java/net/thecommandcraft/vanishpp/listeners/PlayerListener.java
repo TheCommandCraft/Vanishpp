@@ -1023,6 +1023,7 @@ public class PlayerListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
+        if (plugin.getPacketHook() != null) plugin.getPacketHook().cachePlayer(player);
         if (!plugin.isVanished(player)) return;
         plugin.getVanishScheduler().runLaterEntity(player, () -> {
             if (player.isOnline() && plugin.isVanished(player))

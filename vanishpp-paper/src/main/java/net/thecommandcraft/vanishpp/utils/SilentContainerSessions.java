@@ -8,11 +8,12 @@ import org.bukkit.Material;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
+/** Changed by one server thread at a time; read without a lock, because packet listeners read it on network threads. */
 public final class SilentContainerSessions {
     public record Session(UUID id, UUID viewer, Set<String> blocks) {}
     private final Map<UUID, Session> current = new HashMap<>();
-    private final Map<UUID, Session> retained = new HashMap<>();
-    private final Map<String, BlockData> barrels = new HashMap<>();
+    private final Map<UUID, Session> retained = new ConcurrentHashMap<>();
+    private final Map<String, BlockData> barrels = new ConcurrentHashMap<>();
     private final Set<String> blocks = ConcurrentHashMap.newKeySet();
 
     public Set<String> blocks() { return Collections.unmodifiableSet(blocks); }
@@ -36,23 +37,24 @@ public final class SilentContainerSessions {
     public synchronized Session close(UUID viewer) { return current.remove(viewer); }
 
     public synchronized void retire(Session session) {
-        if (session == null || retained.remove(session.id()) == null) return;
+        if (session == null || !retained.containsKey(session.id())) return;
         current.remove(session.viewer(), session);
         for (String key : session.blocks()) {
-            if (retained.values().stream().noneMatch(other -> other.blocks().contains(key))) {
+            if (retained.values().stream().noneMatch(other -> !other.id().equals(session.id()) && other.blocks().contains(key))) {
                 blocks.remove(key);
                 barrels.remove(key);
             }
         }
+        retained.remove(session.id()); // last, so the viewer's own packets are never held back
     }
 
-    public synchronized boolean suppress(UUID viewer, UUID world, int x, int y, int z) {
+    public boolean suppress(UUID viewer, UUID world, int x, int y, int z) {
         String key = key(world, x, y, z);
         return blocks.contains(key) && retained.values().stream()
                 .noneMatch(session -> session.viewer().equals(viewer) && session.blocks().contains(key));
     }
 
-    public synchronized BlockData closedBarrel(UUID world, int x, int y, int z) {
+    public BlockData closedBarrel(UUID world, int x, int y, int z) {
         BlockData data = barrels.get(key(world, x, y, z));
         return data == null ? null : data.clone();
     }

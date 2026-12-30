@@ -12,7 +12,7 @@ public interface PacketHook {
     /** Takes the packet listeners out again (plugin disable). */
     void unload();
 
-    /** Records a player's current entity id. Safe to call repeatedly. */
+    /** Records a player's current entity id, and what else the filters need to know. Safe to call repeatedly. */
     void cachePlayer(Player player);
 
     /** Forgets every entity id ever recorded for a quitting player. */
