@@ -6,6 +6,7 @@ import be.seeseemelk.mockbukkit.entity.PlayerMock;
 import com.comphenix.protocol.ProtocolLibrary;
 import com.comphenix.protocol.ProtocolManager;
 import com.comphenix.protocol.injector.packet.PacketRegistry;
+import com.comphenix.protocol.utility.MinecraftReflection;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityHeadLook;
 import net.thecommandcraft.vanishpp.Vanishpp;
 import org.junit.jupiter.api.*;
@@ -71,7 +72,12 @@ class PacketLibraryChoiceTest {
         MockBukkit.createMockPlugin("packetevents");
         MockBukkit.createMockPlugin("ProtocolLib");
         ProtocolManager protocolLib = mock(ProtocolManager.class);
-        try (var library = mockStatic(ProtocolLibrary.class); var registry = mockStatic(PacketRegistry.class)) {
+        try (var reflection = mockStatic(MinecraftReflection.class); var registry = mockStatic(PacketRegistry.class);
+             var library = mockStatic(ProtocolLibrary.class)) {
+            reflection.when(MinecraftReflection::getGameProfileClass).thenReturn(PacketVisibilityTest.Profile.class);
+            reflection.when(MinecraftReflection::getEntityPlayerClass).thenReturn(PacketVisibilityTest.NativePlayer.class);
+            reflection.when(() -> MinecraftReflection.getCraftBukkitClass("util.CraftMagicNumbers")).thenReturn(Object.class);
+            reflection.when(MinecraftReflection::getIBlockDataClass).thenReturn(Object.class);
             library.when(ProtocolLibrary::getProtocolManager).thenReturn(protocolLib);
             registry.when(() -> PacketRegistry.isSupported(any())).thenReturn(true);
             Vanishpp plugin = MockBukkit.load(Vanishpp.class);

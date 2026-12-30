@@ -39,6 +39,7 @@ final class PacketEventsFixture implements AutoCloseable {
         when(api.getLogManager()).thenReturn(mock(LogManager.class));
         when(api.getNettyManager()).thenReturn(new NettyManagerImpl());
         when(api.getPlayerManager()).thenReturn(players);
+        when(players.getChannel(any())).thenReturn(new EmbeddedChannel());
         when(api.isInitialized()).thenReturn(true);
         when(api.getServerManager()).thenReturn(new ServerManagerImpl() {
             @Override public ServerVersion getVersion() { return VERSION; }
