@@ -157,6 +157,7 @@ class PacketEventsVisibilityTest {
         assertEquals((byte) 0x42, got.get(0).getValue(), "invisible off, glowing on, the other flags kept");
         assertEquals(false, got.get(1).getValue());
 
+        viewer.showPlayer(plugin, subject); // the glow only goes to a client that has the body
         manager.sendGlowMetadata(subject);
         verify(packets.players).sendPacket(same(viewer), (PacketWrapper<?>) argThat(packet ->
                 packet instanceof WrapperPlayServerEntityMetadata glow && glow.getEntityId() == subject.getEntityId()
