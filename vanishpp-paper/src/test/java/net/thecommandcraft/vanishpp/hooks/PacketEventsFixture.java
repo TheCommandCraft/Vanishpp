@@ -25,14 +25,14 @@ import org.bukkit.entity.Player;
 import static org.mockito.Mockito.*;
 
 /** Runs packets through PacketEvents' own event manager, readers and writers, without a server. */
-final class PacketEventsFixture implements AutoCloseable {
-    static final ServerVersion VERSION = ServerVersion.V_1_21_11;
+public final class PacketEventsFixture implements AutoCloseable {
+    public static final ServerVersion VERSION = ServerVersion.V_1_21_11;
     final EventManager events = new EventManager();
     final PlayerManager players = mock(PlayerManager.class);
     /** The bytes of the last packet as they went in and as they came out. */
     byte[] before, after;
 
-    PacketEventsFixture() {
+    public PacketEventsFixture() {
         PacketEventsAPI<?> api = mock(PacketEventsAPI.class);
         when(api.getEventManager()).thenReturn(events);
         when(api.getSettings()).thenReturn(new PacketEventsSettings());
@@ -62,6 +62,17 @@ final class PacketEventsFixture implements AutoCloseable {
         PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state);
         after = bytes(buffer);
         return buffer.isReadable() ? EventCreationUtil.createSendEvent(user.getChannel(), user, viewer, buffer, true, state) : null;
+    }
+
+    /** Hands one packet from the player's client to the listeners. */
+    public void receive(Player player, PacketWrapper<?> packet) throws Exception {
+        User user = new User(new EmbeddedChannel(), ConnectionState.PLAY, VERSION.toClientVersion(),
+                new UserProfile(player.getUniqueId(), player.getName()));
+        ByteBuf buffer = Unpooled.buffer();
+        packet.setBuffer(buffer);
+        packet.writeVarInt(packet.getNativePacketId());
+        packet.write();
+        PacketEventsImplHelper.handleServerBoundPacket(user.getChannel(), user, player, buffer, true, ConnectionState.PLAY);
     }
 
     private static byte[] bytes(ByteBuf buffer) {

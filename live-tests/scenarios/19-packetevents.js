@@ -18,6 +18,17 @@ async function staffWarning(t) {
 const again = ['01-core', '02-sleep-nightvision', '03-chests-pickup', '07-old-clients', '10-teams', '14-scoreboard', '16-appearance-edges', '17-keep-in-tab']
   .flatMap(file => require(`./${file}.js`));
 
+/** The copied tests only count with PacketEvents in use: --only can pick one without the restart before it. */
+const withPacketEvents = test => ({
+  ...test,
+  guard: true, // the mutants patch the ProtocolLib code and the code both share, and are checked once, on the originals
+  name: 'PacketEvents: ' + test.name,
+  async run(t) {
+    t.check(t.server.lines.slice(t.server.startedAt).some(l => HOOKED.test(l)), 'the server runs without PacketEvents; run the whole file (--only 19-packetevents)');
+    await test.run(t);
+  },
+});
+
 module.exports = [
   {
     name: 'PacketEvents: the server restarts with PacketEvents and without ProtocolLib',
@@ -38,15 +49,14 @@ module.exports = [
       t.check(!warning.chat && !warning.subtitle, `staff were warned with PacketEvents installed: ${JSON.stringify(warning)}`);
     },
   },
-  // The mutants patch the ProtocolLib code and the code both share, and are checked once, on the originals.
-  ...again.map(test => ({ ...test, guard: true, name: 'PacketEvents: ' + test.name })),
+  ...again.map(withPacketEvents),
   {
     name: 'PacketEvents: the server restarts with PacketEvents and TAB',
     guard: true,
     timeout: 300000,
     run: t => tab.startWithTab(t, { without: ['ProtocolLib'], extra: [PE_JAR] }),
   },
-  ...tab.slice(1, -1).map(test => ({ ...test, guard: true, name: 'PacketEvents: ' + test.name })),
+  ...tab.slice(1, -1).map(withPacketEvents),
   {
     name: 'PacketEvents: with both installed Vanish++ uses ProtocolLib only',
     guard: true,
@@ -55,6 +65,7 @@ module.exports = [
       await t.restartServer({ extra: [PE_JAR] });
       const since = t.server.lines.slice(t.server.startedAt);
       t.check(since.some(l => /\[Vanishpp\] Hooked into ProtocolLib/.test(l)), 'Vanish++ did not hook into ProtocolLib');
+      t.check(since.some(l => /\[packetevents\] Enabling packetevents/.test(l)), 'control: PacketEvents is not running');
       t.check(!since.some(l => HOOKED.test(l)), 'Vanish++ hooked into PacketEvents too');
     },
   },

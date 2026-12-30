@@ -36,8 +36,8 @@ module.exports = [
     guard: true, // its control is the same check with PacketEvents (19-packetevents), which finds no warning
     async run(t) {
       const warning = await staffWarning(t);
-      for (const [where, text] of Object.entries(warning))
-        t.check(/ProtocolLib/.test(text) && /PacketEvents/.test(text), `the ${where} should name both ProtocolLib and PacketEvents, got "${text}"`);
+      t.check(/ProtocolLib or PacketEvents is NOT installed/.test(warning.chat), `the chat warning should name both, got "${warning.chat}"`);
+      t.check(/ProtocolLib or PacketEvents Missing/.test(warning.subtitle), `the title should name both, got "${warning.subtitle}"`);
     },
   },
   // Hiding itself never needs a packet library; only name completion in other plugins' commands does.
