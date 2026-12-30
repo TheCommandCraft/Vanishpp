@@ -3,8 +3,9 @@
 
 const NIGHT_VISION = 15; // MobEffect registry id the client receives for minecraft:night_vision
 const nightVision = bot => Object.values(bot.entity.effects || {}).find(e => e.id === NIGHT_VISION);
-const lastSleepBar = bot => bot.actionBars.filter(s => s.includes('sleep.players_sleeping')).pop();
-const bar = (a, b) => `{"with":["${a}","${b}"],"translate":"sleep.players_sleeping"}`;
+const rawSleepBar = bot => bot.actionBars.filter(s => s.includes('sleep.players_sleeping')).pop();
+/** The last sleep bar as "sleeping/needed". The numbers can arrive as plain values or as text components. */
+const lastSleepBar = bot => rawSleepBar(bot) && JSON.parse(rawSleepBar(bot)).with.map(n => n.text ?? n).join('/');
 
 async function bedAt(t, bot, dx, dz) {
   const x = t.area.x + dx, z = t.area.z + dz, y = t.ground;
@@ -54,8 +55,8 @@ module.exports = [
       await t.until(() => lastSleepBar(a) && lastSleepBar(b), 5000, 'sleep action bar for both players');
       await t.wait(5500); // past the 100 ticks a sleeper needs before the night may skip
       // Real count: Sleeper + vanished (sleeping-ignored) = 2 of 3; shown without the vanished player: 1 of 2.
-      t.check(lastSleepBar(a) === bar(1, 2), `sleeper bar should read 1/2, got ${lastSleepBar(a)}`);
-      t.check(lastSleepBar(b) === bar(1, 2), `awake player bar should read 1/2, got ${lastSleepBar(b)}`);
+      t.check(lastSleepBar(a) === '1/2', `sleeper bar should read 1/2, got ${lastSleepBar(a)}`);
+      t.check(lastSleepBar(b) === '1/2', `awake player bar should read 1/2, got ${lastSleepBar(b)}`);
       t.check(a.time.timeOfDay > 17000, 'night skipped although a visible player was awake');
       await b.sleep(bedB);
       // Once enough players sleep, vanilla replaces the count with "Sleeping through this night".

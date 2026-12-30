@@ -57,6 +57,8 @@ module.exports = [
       } finally {
         cleanUp(t, v);
         await t.restartServer(); // brings Vanish++ back for the following tests
+        const [back] = await t.bots(1); // still vanished: Vanish++ was off when the test could have shown them again
+        if (await t.isVanished(back)) await t.vanish(back, false);
       }
     },
   },
