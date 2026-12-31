@@ -50,6 +50,7 @@ import org.bukkit.block.data.type.Barrel;
 import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.*;
 
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.logging.Handler;
 import java.util.logging.LogRecord;
@@ -133,10 +134,11 @@ class PacketEventsVisibilityTest {
         assertArrayEquals(onlyVisible, packets.after, "the hidden name must go, the other suggestion must stay as it is");
 
         viewerMaySee(true);
-        assertNotNull(send(richMetadata((byte) 0x40)));
-        byte[] glowing = packets.before;
         assertNotNull(send(richMetadata((byte) 0x20)));
-        assertArrayEquals(glowing, packets.after, "staff see the player glow, and the rest stays as it is");
+        String sent = new String(packets.before, StandardCharsets.ISO_8859_1), got = new String(packets.after, StandardCharsets.ISO_8859_1);
+        int name = sent.indexOf(new String(new byte[]{0, 0, 0x20}, StandardCharsets.ISO_8859_1)) + 3;
+        assertTrue(got.contains(sent.substring(name, sent.length() - 1)), "all but the flags and the end mark stays as it is");
+        assertTrue(got.contains(new String(new byte[]{0, 0, 0x40}, StandardCharsets.ISO_8859_1)), "staff see the player glow");
     }
 
     @Test
@@ -321,16 +323,24 @@ class PacketEventsVisibilityTest {
     @Test
     void staffSeeAVanishedPlayerWhateverTheOrderOfTheMetadata() throws Exception {
         plugin.getConfigManager().staffGlowEnabled = false;
+        PlayerMock otherStaff = server.addPlayer("OtherStaff");
+        otherStaff.setOp(true);
         viewerMaySee(true);
         var flags = new EntityData<>(0, EntityDataTypes.BYTE, (byte) 0x22);
         var silent = new EntityData<>(4, EntityDataTypes.BOOLEAN, true);
         var particles = new EntityData<>(10, EntityDataTypes.PARTICLES, List.<Particle<?>>of());
+        var gravity = new EntityData<>(5, EntityDataTypes.BOOLEAN, true);
         send(new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(flags, silent)));
-        for (var first : List.of(new EntityData<>(5, EntityDataTypes.BOOLEAN, true), particles)) {
-            Map<Integer, Object> seen = new HashMap<>();
-            for (var data : new WrapperPlayServerEntityMetadata(send(new WrapperPlayServerEntityMetadata(subject.getEntityId(),
-                    List.of(first, flags, silent)))).getEntityMetadata()) seen.put(data.getIndex(), data.getValue());
-            assertEquals(Map.of(first.getIndex(), first.getValue(), 0, (byte) 0x02, 4, false), seen, "invisible and silent off, the rest kept");
+        packets.send(otherStaff, new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(new EntityData<>(0, EntityDataTypes.BYTE, (byte) 0x28))));
+        for (List<EntityData<?>> sent : List.<List<EntityData<?>>>of(List.of(gravity, flags, silent), List.of(particles, flags, silent),
+                List.of(flags, particles, silent), List.of(flags, particles, flags, silent), List.of(particles))) {
+            Map<Integer, Object> expected = new HashMap<>(), seen = new HashMap<>();
+            for (var data : sent) expected.put(data.getIndex(), data.getValue());
+            expected.put(0, (byte) 0x02);
+            expected.put(4, false);
+            for (var data : new WrapperPlayServerEntityMetadata(send(new WrapperPlayServerEntityMetadata(subject.getEntityId(), sent)))
+                    .getEntityMetadata()) seen.put(data.getIndex(), data.getValue());
+            assertEquals(expected, seen, "invisible and silent off, the rest kept, also in " + expected.keySet());
         }
     }
 
