@@ -599,10 +599,10 @@ public class PlayerListener implements Listener {
         plugin.messageRecipients.forget(uuid);
         org.bukkit.permissions.PermissionAttachment att = invseeAttachments.remove(uuid);
         if (att != null) att.remove();
-        plugin.cleanupPlayerCache(uuid);
         if (plugin.getPacketHook() != null) {
             plugin.getPacketHook().uncachePlayer(event.getPlayer());
         }
+        plugin.cleanupPlayerCache(uuid);
     }
 
     @EventHandler(priority = EventPriority.HIGH)

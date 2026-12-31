@@ -3,8 +3,8 @@ package net.thecommandcraft.vanishpp.hooks;
 import org.bukkit.entity.Player;
 
 /**
- * What Vanish++ needs from a packet library. {@link ProtocolLibManager} and {@link PacketEventsManager} filter the same
- * packets; only one of them is ever loaded. This type names no library class, so it loads without either installed.
+ * What Vanish++ needs from a packet library. {@link ProtocolLibManager} and {@link PacketEventsManager} do the same; only
+ * one of them is ever loaded. This type names no library class, so it loads without either installed.
  */
 public interface PacketHook {
     void load();

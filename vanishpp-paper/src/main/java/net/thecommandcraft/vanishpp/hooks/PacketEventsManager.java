@@ -6,9 +6,15 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.netty.buffer.UnpooledByteBufAllocationHelper;
+import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
+import com.github.retrooper.packetevents.protocol.dialog.DialogTypes;
+import com.github.retrooper.packetevents.protocol.dialog.action.ActionTypes;
+import com.github.retrooper.packetevents.protocol.dialog.body.DialogBodyTypes;
+import com.github.retrooper.packetevents.protocol.dialog.input.InputControlTypes;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
+import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -28,6 +34,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -35,8 +44,7 @@ import java.util.logging.Level;
 import java.util.stream.Collectors;
 
 /**
- * The PacketEvents counterpart of {@link ProtocolLibManager}: filters the same packets, used when ProtocolLib is not
- * installed.
+ * The PacketEvents counterpart of {@link ProtocolLibManager}: does the same, used when ProtocolLib is not installed.
  *
  * <p>The packet filters run on network threads. They read only state that the server's own threads publish (who is
  * online and in which world, the permission facts, the silent containers), never a player or the world.
@@ -61,7 +69,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     /** Player entity id -> player UUID, for online players only (never NPCs). */
     private final Map<Integer, UUID> playerEntityIds = new ConcurrentHashMap<>();
     private final Map<String, Long> lastFailures = new ConcurrentHashMap<>();
-    private final Set<Pair> showingAgain = ConcurrentHashMap.newKeySet();
+    /** The attempts to show a player again; one that is no longer in here has ended. */
+    private final Map<Pair, Object> showingAgain = new ConcurrentHashMap<>();
 
     public PacketEventsManager(Vanishpp plugin) {
         super(PacketListenerPriority.HIGHEST);
@@ -79,6 +88,13 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         EntityTypes.getById(version, 0);
         EntityDataTypes.getById(version, 0);
         ParticleTypes.getById(version, 0); // potion effects in a player's metadata
+        // What a dialog in a tooltip or a display name needs.
+        DialogTypes.getRegistry();
+        DialogBodyTypes.getRegistry();
+        InputControlTypes.getRegistry();
+        ActionTypes.getRegistry();
+        ItemTypes.getRegistry();
+        ComponentTypes.getRegistry();
         PacketEvents.getAPI().getEventManager().registerListener(this);
         plugin.getLogger().info("Hooked into PacketEvents.");
     }
@@ -94,7 +110,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         if (player == null) return;
         UUID uuid = player.getUniqueId();
         Online known = online.put(uuid, new Online(player.getName().toLowerCase(Locale.ROOT), player.getWorld().getUID()));
-        if (known == null) forgetShowingAgain(uuid); // an attempt that ended with the player's last visit
+        if (known == null) endShowingAgain(uuid); // what is left from the player's last visit
         playerEntityIds.put(player.getEntityId(), uuid);
     }
 
@@ -104,11 +120,11 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         UUID uuid = player.getUniqueId();
         online.remove(uuid);
         playerEntityIds.values().removeIf(uuid::equals);
-        forgetShowingAgain(uuid);
+        endShowingAgain(uuid);
     }
 
-    private void forgetShowingAgain(UUID uuid) {
-        showingAgain.removeIf(pair -> pair.viewer().equals(uuid) || pair.subject().equals(uuid));
+    private void endShowingAgain(UUID uuid) {
+        showingAgain.keySet().removeIf(pair -> pair.viewer().equals(uuid) || pair.subject().equals(uuid));
     }
 
     @Override
@@ -177,6 +193,19 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         }
     }
 
+    /**
+     * The whole packet as text, to look for something in it. Reading a packet with chat text through a wrapper builds all
+     * of that text, so it only happens when the packet has what the filter looks for.
+     */
+    private static String content(PacketSendEvent event, Charset charset) {
+        return new String(ByteBufHelper.copyBytes(event.getByteBuf()), charset);
+    }
+
+    private static String bytes(UUID uuid) {
+        return new String(ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array(),
+                StandardCharsets.ISO_8859_1);
+    }
+
     /** Reads the start of a packet without a wrapper, so movement packets are not decoded in full. */
     private static <T> T peek(PacketSendEvent event, Function<PacketWrapper<?>, T> reader) {
         Object buffer = event.getByteBuf();
@@ -208,35 +237,38 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         Player viewer = event.getPlayer();
         if (viewer == null) return;
         Pair pair = new Pair(event.getUser().getUUID(), subject);
-        if (!showingAgain.add(pair)) return;
+        Object attempt = new Object();
+        if (showingAgain.putIfAbsent(pair, attempt) != null) return;
         plugin.getVanishScheduler().runEntity(viewer,
-                () -> plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, SHOW_AGAIN_TRIES), 1L),
-                () -> showingAgain.remove(pair));
+                () -> plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, attempt, SHOW_AGAIN_TRIES), 1L),
+                () -> showingAgain.remove(pair, attempt));
     }
 
     /** On Folia the subject's level comes from their own thread, so the decision waits until that has published it. */
-    private void showAgain(Player viewer, Pair pair, int tries) {
+    private void showAgain(Player viewer, Pair pair, Object attempt, int tries) {
         Player subject = Bukkit.getPlayer(pair.subject());
-        if (subject == null || !viewer.isOnline()) showingAgain.remove(pair);
+        if (subject == null || !viewer.isOnline()) showingAgain.remove(pair, attempt);
         else plugin.voiceAudience.publish(subject, published ->
-                plugin.getVanishScheduler().runEntityNow(viewer, () -> showAgain(viewer, subject, pair, published, tries)));
+                plugin.getVanishScheduler().runEntityNow(viewer, () -> showAgain(viewer, subject, pair, attempt, published, tries)));
     }
 
     /** Runs on the viewer's thread. */
-    private void showAgain(Player viewer, Player subject, Pair pair, boolean published, int tries) {
+    private void showAgain(Player viewer, Player subject, Pair pair, Object attempt, boolean published, int tries) {
         plugin.voiceAudience.publish(viewer);
         var facts = plugin.voiceAudience.facts(pair.subject());
         boolean allowed = published && plugin.getPermissionManager().canSee(viewer, subject);
-        if (allowed && plugin.voiceAudience.canSee(pair.viewer(), pair.subject())) {
-            showingAgain.remove(pair);
+        // Last: a player who leaves meanwhile ends the attempt before they stop being vanished.
+        boolean current = showingAgain.get(pair) == attempt && viewer.isOnline() && subject.isOnline();
+        if (current && allowed && plugin.voiceAudience.canSee(pair.viewer(), pair.subject())) {
+            showingAgain.remove(pair, attempt);
             viewer.hidePlayer(plugin, subject);
             plugin.showTo(viewer, subject);
             return;
         }
         // A refusal only counts when the subject's facts were there and stayed the same meanwhile.
         boolean refused = published && !allowed && facts != null && facts == plugin.voiceAudience.facts(pair.subject());
-        if (refused || tries == 0) showingAgain.remove(pair);
-        else plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, tries - 1), 1L);
+        if (!current || refused || tries == 0) showingAgain.remove(pair, attempt);
+        else plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, attempt, tries - 1), 1L);
     }
 
     // ── Entities ──
@@ -321,6 +353,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     private boolean filterPlayerInfo(PacketSendEvent event) {
         if (!plugin.getConfigManager().hideFromTabList || plugin.getRawVanishedPlayers().isEmpty()) return false;
+        String content = content(event, StandardCharsets.ISO_8859_1);
+        if (plugin.getRawVanishedPlayers().stream().noneMatch(id -> content.contains(bytes(id)) && mustHide(event, id))) return false;
         var packet = new WrapperPlayServerPlayerInfoUpdate(event);
         List<UUID> hidden = new ArrayList<>();
         var result = VanishPlayerInfoPolicy.filter(packet.getEntries(),
@@ -338,6 +372,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         Set<String> hidden = new HashSet<>();
         online.forEach((uuid, player) -> { if (mustHide(event, uuid)) hidden.add(player.name()); });
         if (hidden.isEmpty()) return false;
+        String content = content(event, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
+        if (hidden.stream().noneMatch(content::contains)) return false;
         var packet = new WrapperPlayServerTabComplete(event);
         var kept = packet.getCommandMatches().stream()
                 .filter(match -> !hidden.contains(match.getText().toLowerCase(Locale.ROOT)))
@@ -374,7 +410,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         int vanished = 0;
         for (var player : online.entrySet())
             if (player.getValue().world().equals(viewer.world()) && plugin.isVanished(player.getKey())) vanished++;
-        if (vanished == 0) return false;
+        if (vanished == 0 || !content(event, StandardCharsets.UTF_8).contains(SleepStatusPolicy.KEY)) return false;
         var packet = new WrapperPlayServerSystemChatMessage(event);
         Component fixed = SleepStatusPolicy.rewrite(packet.getMessage(), vanished);
         if (fixed == null) return false;

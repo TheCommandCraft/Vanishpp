@@ -13,7 +13,7 @@ import java.util.List;
  * "2/3" for a world with one vanished player and one real sleeper among three online, instead of "1/2".
  */
 final class SleepStatusPolicy {
-    private static final String KEY = "sleep.players_sleeping";
+    static final String KEY = "sleep.players_sleeping";
 
     private SleepStatusPolicy() {}
 

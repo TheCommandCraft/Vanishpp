@@ -4,6 +4,7 @@ import net.thecommandcraft.vanishpp.Vanishpp;
 import net.thecommandcraft.vanishpp.common.visibility.AudiencePolicy;
 import org.bukkit.entity.Player;
 
+import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +18,9 @@ public final class VoiceAudience {
     private final Map<UUID, Facts> players = new ConcurrentHashMap<>();
     private final java.util.Set<UUID> departing = ConcurrentHashMap.newKeySet();
     private volatile Settings settings = new Settings(false, true, false);
-    private volatile long generation;
+    /** Counts every change; what is captured before a change that concerns the player is not published. */
+    private long changes, lastChangeForAll;
+    private final Map<UUID, Long> lastChange = new HashMap<>();
 
     public VoiceAudience(Vanishpp plugin) { this.plugin = plugin; }
 
@@ -36,13 +39,13 @@ public final class VoiceAudience {
 
     /** @param done gets, on the player's thread, whether the facts were published; not if something cleared them meanwhile */
     public void publish(Player player, Consumer<Boolean> done) {
-        long ticket = generation;
+        long ticket = lastChange(player.getUniqueId());
         plugin.getVanishScheduler().runEntityNow(player, () -> {
             boolean published = false;
             if (player.isOnline() && !departing.contains(player.getUniqueId())) {
                 Facts facts = plugin.getPermissionManager().voiceFacts(player);
                 synchronized (this) {
-                    published = ticket == generation;
+                    published = ticket == lastChange(player.getUniqueId());
                     if (published) players.put(player.getUniqueId(), facts);
                 }
             }
@@ -52,15 +55,16 @@ public final class VoiceAudience {
 
     public Facts facts(UUID player) { return players.get(player); }
 
-    public synchronized void invalidate(UUID player) { generation++; players.remove(player); }
-    public synchronized void invalidateAll() { generation++; players.clear(); }
+    private synchronized long lastChange(UUID player) { return Math.max(lastChangeForAll, lastChange.getOrDefault(player, 0L)); }
+
+    public synchronized void invalidate(UUID player) { lastChange.put(player, ++changes); players.remove(player); }
+    public synchronized void invalidateAll() { lastChangeForAll = ++changes; players.clear(); }
     public synchronized void retire(UUID player) { departing.add(player); invalidate(player); }
     public synchronized void joined(UUID player) { departing.remove(player); invalidate(player); }
 
     public synchronized void close() {
-        generation++;
+        invalidateAll();
         settings = new Settings(false, true, false);
-        players.clear();
         departing.clear();
     }
 
