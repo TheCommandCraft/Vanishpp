@@ -42,6 +42,7 @@ module.exports = [
       await t.until(() => /TAB /.test(prefixOf(staff)) && /^TAB /.test(shown()), 15000,
         `control: TAB's nametag and tab prefix on ${v.username} (nametag: ${prefixOf(staff)}, tab: "${shown()}")`);
       const tabTeam = staff.teamOf[v.username];
+      const vanishing = normal.packets.length;
       await t.vanish(v);
       await t.until(() => /\[V\].*TAB /.test(prefixOf(staff)), 5000, `staff to see [V] in front of TAB's nametag prefix (has ${prefixOf(staff)})`);
       await t.until(() => /^\[VANISHED\] ?TAB /.test(shown()), 5000, `staff tab to show "[VANISHED] TAB ${v.username}" (has "${shown()}")`);
@@ -49,6 +50,8 @@ module.exports = [
       await t.wait(3000); // TAB refreshes its teams and names on its own timers
       t.check(/\[V\].*TAB /.test(prefixOf(staff)), `TAB took the [V] away again: ${prefixOf(staff)}`);
       t.check(normal.mentions(v.username, since).length === 0, `a normal player got team packets about the vanished player: ${JSON.stringify(normal.mentions(v.username, since))}`);
+      const all = JSON.stringify(normal.mentions(v.username, vanishing));
+      t.check(!/\[V\]|VANISHED/.test(all), `a normal player was sent the vanish prefix: ${all}`);
       t.check(!n.players[v.username], `TAB put the vanished player back into a normal player's tab list`);
       await t.vanish(v, false);
       await t.until(() => staff.teamOf[v.username] === tabTeam && /^TAB /.test(shown()), 5000,

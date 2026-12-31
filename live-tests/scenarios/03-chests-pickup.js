@@ -133,21 +133,24 @@ module.exports = [
       const { spots: [chest], block } = await containerAt(t, v, { blocks: ['chest'] });
       const has = async (where, item, count) =>
         new RegExp(`count: ${count}$`, 'i').test((await t.ask(`execute if items ${where} container.* minecraft:${item}`, /Test (passed|failed)/)).trim());
+      const none = async (where, item) => /Test failed/.test(await t.ask(`execute if items ${where} container.* minecraft:${item}`, /Test (passed|failed)/));
       const inChest = `block ${chest.x} ${chest.y} ${chest.z}`, onPlayer = `entity ${v.username}`;
       t.cmd(`give ${v.username} minecraft:emerald 5`);
       await t.until(() => v.inventory.items().some(i => i.name === 'emerald'), 3000, 'control: the player has the emeralds');
       t.check(await has(inChest, 'diamond', 3) && await has(onPlayer, 'emerald', 5), 'control: diamonds in the chest, emeralds on the player');
 
+      const entity = Object.values(o.entities).find(e => e.username === v.username)?.id;
+      t.check(entity, 'control: the observer sees the player before the vanish');
       await t.vanish(v);
-      const seen = watchContainer(t, o, [chest], Object.values(o.entities).find(e => e.username === v.username)?.id);
+      const seen = watchContainer(t, o, [chest], entity);
       const win = await v.openContainer(block);
       const id = name => v.registry.itemsByName[name].id;
       await win.deposit(id('emerald'), null, 5);
       await win.withdraw(id('diamond'), null, 3);
       await t.wait(500);
       t.check(v.game.gameMode === 'survival', `the player was put in ${v.game.gameMode} to look into the chest`);
-      t.check(await has(inChest, 'emerald', 5) && !(await has(inChest, 'diamond', 3)), 'the chest should hold the emeralds and not the diamonds');
-      t.check(await has(onPlayer, 'diamond', 3) && !(await has(onPlayer, 'emerald', 5)), 'the player should hold the diamonds and not the emeralds');
+      t.check(await has(inChest, 'emerald', 5) && await none(inChest, 'diamond'), 'the chest should hold the emeralds and no diamonds');
+      t.check(await has(onPlayer, 'diamond', 3) && await none(onPlayer, 'emerald'), 'the player should hold the diamonds and no emeralds');
       win.close();
       await t.wait(1200);
       quiet(t, seen);

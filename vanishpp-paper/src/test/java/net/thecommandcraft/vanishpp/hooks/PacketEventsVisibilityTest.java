@@ -36,7 +36,8 @@ import net.thecommandcraft.vanishpp.utils.BukkitSchedulerBridge;
 import net.thecommandcraft.vanishpp.utils.SilentContainerSessions;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.block.data.Openable;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Barrel;
 import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.*;
 
@@ -95,6 +96,7 @@ class PacketEventsVisibilityTest {
         assertEquals(4, got.getTransactionId().orElseThrow());
         assertEquals(5, got.getCommandRange().orElseThrow().getBegin());
         assertEquals(8, got.getCommandRange().orElseThrow().getEnd());
+        assertDoesNotThrow(() -> got.getCommandMatches().removeIf(match -> true), "later listeners change the same list");
 
         viewerMaySee(true);
         assertEquals(2, new WrapperPlayServerTabComplete(send(suggestions)).getCommandMatches().size());
@@ -196,6 +198,26 @@ class PacketEventsVisibilityTest {
         assertArrayEquals(packets.before, packets.after, "a sound that may pass must keep its exact position");
     }
 
+    /** PacketEvents forgets a discarded change only after every listener, so the next one would send it after all. */
+    @Test
+    void aDiscardedChangeStaysDiscardedForLaterListeners() throws Exception {
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.LOWEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                new WrapperPlayServerEntityHeadLook(event).setEntityId(subject.getEntityId());
+                event.markForReEncode(false);
+            }
+        });
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                new WrapperPlayServerEntityHeadLook(event).setHeadYaw(90f);
+                event.markForReEncode(true);
+            }
+        });
+        var sent = new WrapperPlayServerEntityHeadLook(send(new WrapperPlayServerEntityHeadLook(90_000, 10f)));
+        assertEquals(90_000, sent.getEntityId(), "the client would get a packet about the hidden player");
+        assertEquals(90f, sent.getHeadYaw(), 2f, "control: the later listener's own change is sent");
+    }
+
     @Test
     void aSpawnPacketTeachesTheEntityIdOfAnOnlinePlayer() throws Exception {
         int newId = 91_000;
@@ -237,6 +259,7 @@ class PacketEventsVisibilityTest {
         assertNull(send(chestSound(new Vector3d(3.5, 65, 7.5))), "a barrel sounds from its open side, here its top");
         assertNotNull(send(chestSound(new Vector3d(3.25, 65, 7.5))), "steps on top of it stay");
         assertNotNull(send(chestSound(new Vector3d(9.5, 65, 7.5))));
+        assertNotNull(send(chestSound(new Vector3d(4, 64.5, 7.5))), "that is a barrel next to it");
         assertNotNull(packets.send(subject, new WrapperPlayServerBlockAction(at, 1, 1, 1)), "the player who opened it sees it move");
         openBarrel(8_388_609, 64, 7);
         assertNull(send(chestSound(new Vector3d(8_388_609.5, 64.5, 7.5))), "also far away from the world's center");
@@ -356,6 +379,42 @@ class PacketEventsVisibilityTest {
         assertNotNull(packets.send(staff, info));
     }
 
+    /** On Folia the published level of the vanished player can be old when a packet about them is dropped. */
+    @Test
+    void showingAgainUsesTheCurrentLevelOfThePlayer() throws Exception {
+        plugin.getConfigManager().layeredPermsEnabled = true;
+        viewer.addAttachment(plugin, "vanishpp.see", true);
+        viewer.addAttachment(plugin, "vanishpp.see.level.5", true);
+        var low = subject.addAttachment(plugin, "vanishpp.vanish.level.1", true);
+        var high = subject.addAttachment(plugin, "vanishpp.vanish.level.9", false);
+        plugin.voiceAudience.refresh();
+        assertEquals(1, plugin.voiceAudience.facts(subject.getUniqueId()).vanishLevel(), "control: the published level");
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject));
+        var field = Vanishpp.class.getDeclaredField("vanishScheduler");
+        field.setAccessible(true);
+        var scheduler = field.get(plugin);
+
+        PlayerMock tooLow = spy(viewer);
+        high.setPermission("vanishpp.vanish.level.9", true);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        field.set(plugin, new Regions());
+        assertNull(packets.send(tooLow, info));
+        server.getScheduler().performTicks(12);
+        verify(tooLow, never()).showPlayer(plugin, subject);
+
+        field.set(plugin, scheduler);
+        plugin.voiceAudience.refresh();
+        assertEquals(9, plugin.voiceAudience.facts(subject.getUniqueId()).vanishLevel(), "control: the published level");
+        PlayerMock allowed = spy(viewer);
+        high.setPermission("vanishpp.vanish.level.9", false);
+        low.setPermission("vanishpp.vanish.level.1", true);
+        field.set(plugin, new Regions());
+        assertNull(packets.send(allowed, info));
+        server.getScheduler().performTicks(12);
+        verify(allowed).showPlayer(plugin, subject);
+        assertNotNull(packets.send(allowed, info));
+    }
+
     @Test
     void staffWhoAreShownAPlayerOnVanishHaveTheirPermissionPublishedFirst() {
         viewerMaySee(false);
@@ -408,9 +467,10 @@ class PacketEventsVisibilityTest {
     private void openBarrel(int x, int y, int z) {
         var block = spy(subject.getWorld().getBlockAt(x, y, z));
         block.setType(Material.BARREL);
-        Openable closed = mock(Openable.class), open = mock(Openable.class);
+        Barrel closed = mock(Barrel.class), open = mock(Barrel.class);
         when(open.clone()).thenReturn(closed);
         when(closed.clone()).thenReturn(closed);
+        when(closed.getFacing()).thenReturn(BlockFace.UP);
         when(closed.getAsString(anyBoolean())).thenReturn("minecraft:barrel[facing=up,open=false]");
         doReturn(open).when(block).getBlockData();
         plugin.silentContainers.open(subject.getUniqueId(), Set.of(SilentContainerSessions.key(block)), block);

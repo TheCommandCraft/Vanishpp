@@ -42,7 +42,11 @@ const namesAfterReload = (hooked, plugins = {}, { online = true } = {}) => async
   try {
     let [v, o] = await t.bots(2);
     t.cmd(`deop ${o.username}`); // an operator from an earlier test sees every name
-    const suggested = async () => JSON.stringify(await o.tabComplete('/ltnames LtBot')).includes(`"${v.username}"`);
+    const suggested = async () => {
+      const names = JSON.stringify(await o.tabComplete('/ltnames LtBot'));
+      t.check(names.includes(`"${o.username}"`), `control: the visible player should always be suggested, got ${names}`);
+      return names.includes(`"${v.username}"`);
+    };
     t.check(await suggested(), 'control: the name should be suggested before vanishing');
     await t.vanish(v);
     t.check(!(await suggested()), 'control: the name should be hidden before the reload');

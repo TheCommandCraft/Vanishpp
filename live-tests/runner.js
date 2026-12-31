@@ -120,7 +120,7 @@ class Pool {
     for (const bot of bots) {
       if (!this.alive(bot)) continue;
       const name = bot.username;
-      for (const fn of bot.testListeners || []) bot._client.removeListener(fn.event, fn);
+      for (const { event, fn } of bot.testListeners || []) bot._client.removeListener(event, fn);
       bot.testListeners = [];
       if ((await this.state(name)).vanished === 'true') {
         s.cmd(`vanish ${name}`);
@@ -209,8 +209,7 @@ function makeContext(server, pool, area, used, configChanges, extras) {
     },
     /** Listens to a raw client packet for this test only; removed again by the reset. */
     listen(bot, event, fn) {
-      fn.event = event;
-      (bot.testListeners ||= []).push(fn);
+      (bot.testListeners ||= []).push({ event, fn });
       bot._client.on(event, fn);
     },
     /** Teleports a bot to an offset inside this test's area and waits until its client is there. */
