@@ -44,6 +44,8 @@ import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.*;
 
 import java.util.*;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -301,21 +303,24 @@ class PacketEventsVisibilityTest {
         assertFalse(packets.rewritten, "other messages must not even be written again");
     }
 
-    /** Reading a dialog needs tables PacketEvents loads from files, and a chat message about anything else needs no reading. */
+    /** What chat text holds can need tables PacketEvents loads from files, so a message about anything else is not read. */
     @Test
-    void aMessageWithADialogPassesUnread() throws Exception {
-        NBTCompound body = new NBTCompound(), dialog = new NBTCompound(), click = new NBTCompound(), message = new NBTCompound();
-        body.setTag("type", new NBTString("minecraft:plain_message"));
-        body.setTag("contents", new NBTString("Be nice"));
-        dialog.setTag("type", new NBTString("minecraft:notice"));
-        dialog.setTag("title", new NBTString("Rules"));
-        dialog.setTag("body", body);
+    void otherChatMessagesPassUnread() throws Exception {
+        NBTCompound dialog = new NBTCompound(), click = new NBTCompound(), message = new NBTCompound();
+        dialog.setTag("type", new NBTString("minecraft:unknown_to_packetevents"));
         click.setTag("action", new NBTString("show_dialog"));
         click.setTag("dialog", dialog);
         message.setTag("text", new NBTString("Read the rules"));
         message.setTag("click_event", click);
+        List<String> warnings = new ArrayList<>();
+        plugin.getLogger().addHandler(new Handler() {
+            @Override public void publish(LogRecord record) { warnings.add(record.getMessage()); }
+            @Override public void flush() {}
+            @Override public void close() {}
+        });
         assertNotNull(send(new RawChat(message)));
         assertArrayEquals(packets.before, packets.after);
+        assertEquals(List.of(), warnings, "reading this message fails");
     }
 
     @Test
@@ -444,19 +449,25 @@ class PacketEventsVisibilityTest {
         assertNotNull(packets.send(allowed, info));
     }
 
-    /** On Folia a player can leave between publishing their level and the decision on the viewer's thread. */
+    /**
+     * On Folia a player can leave between publishing their level and the decision on the viewer's thread. One whose join
+     * still waits for the proxy's answer then stops counting as vanished, so everybody could "see" them.
+     */
     @Test
     void aPlayerWhoLeftIsNotShownAgain() throws Exception {
-        viewerMaySee(true);
-        PlayerMock staff = spy(viewer);
+        plugin.removeVanishEffects(subject);
+        plugin.holdProxyJoin(subject);
+        viewerMaySee(false);
+        PlayerMock normal = spy(viewer);
         useRegions();
         plugin.voiceAudience.invalidateAll();
-        assertNull(packets.send(staff, new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))));
+        assertNull(packets.send(normal, new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))));
         server.getScheduler().performTicks(6);
         assertNotNull(plugin.voiceAudience.facts(subject.getUniqueId()), "control: the level is published");
         subject.disconnect();
+        assertFalse(plugin.isVanished(subject), "control: the interrupted join leaves nothing behind");
         server.getScheduler().performTicks(12);
-        verify(staff, never()).showPlayer(plugin, subject);
+        verify(normal, never()).showPlayer(plugin, subject);
     }
 
     @Test
