@@ -6,8 +6,11 @@ import be.seeseemelk.mockbukkit.entity.PlayerMock;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
+import com.github.retrooper.packetevents.protocol.nbt.NBT;
 import com.github.retrooper.packetevents.protocol.nbt.NBTCompound;
 import com.github.retrooper.packetevents.protocol.nbt.NBTIntArray;
+import com.github.retrooper.packetevents.protocol.nbt.NBTList;
 import com.github.retrooper.packetevents.protocol.nbt.NBTString;
 import com.github.retrooper.packetevents.protocol.entity.EntityPositionData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
@@ -32,6 +35,8 @@ import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerPl
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTabComplete.CommandMatch;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerTabComplete.CommandRange;
 import com.github.retrooper.packetevents.wrapper.status.server.WrapperStatusServerResponse;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TranslatableComponent;
 import net.thecommandcraft.vanishpp.Vanishpp;
@@ -130,7 +135,7 @@ class PacketEventsVisibilityTest {
         assertNotNull(send(richMetadata((byte) 0x40)));
         byte[] glowing = packets.before;
         assertNotNull(send(richMetadata((byte) 0x20)));
-        assertArrayEquals(glowing, packets.after, "staff see the player glow, and the name stays as it is");
+        assertArrayEquals(glowing, packets.after, "staff see the player glow, and the rest stays as it is");
     }
 
     @Test
@@ -217,6 +222,26 @@ class PacketEventsVisibilityTest {
         assertNull(send(new WrapperPlayServerEntityHeadLook(other, 10f)), "the packet is about the hidden player by now");
         assertEquals(other, new WrapperPlayServerEntityHeadLook(send(new WrapperPlayServerEntityHeadLook(id, 10f))).getEntityId(),
                 "the packet is not about the hidden player any more, and the other plugin's change must stay");
+    }
+
+    /** A later listener that only reads the packet would bring back the original, with everything others took out of it. */
+    @Test
+    void whatAnEarlierListenerTookOutStaysOut() throws Exception {
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.LOWEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                if (event.getPacketType() == PacketType.Play.Server.PLAYER_INFO_UPDATE)
+                    new WrapperPlayServerPlayerInfoUpdate(event).getEntries().removeIf(entry -> entry.getProfileId().equals(subject.getUniqueId()));
+            }
+        });
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                new WrapperPlayServerPlayerInfoUpdate(event);
+                event.markForReEncode(false);
+            }
+        });
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject), entry(viewer));
+        assertEquals(List.of(viewer.getUniqueId()), new WrapperPlayServerPlayerInfoUpdate(send(info)).getEntries().stream()
+                .map(PlayerInfo::getProfileId).toList());
     }
 
     /** Whoever only reads a packet can tell PacketEvents not to write it again; the client then gets the original. */
@@ -334,14 +359,48 @@ class PacketEventsVisibilityTest {
         fromServer.setTag("with", new NBTIntArray(new int[]{2, 3}));
         assertNotNull(send(new RawChat(fromServer)));
         assertArrayEquals(right, packets.after, "the server sends numbers; everything else in the message stays");
+
+        NBTList<NBTCompound> parts = NBTList.createCompoundList();
+        for (String digit : List.of("2", "3")) {
+            NBTCompound number = new NBTCompound(), last = new NBTCompound();
+            NBTList<NBTCompound> extra = NBTList.createCompoundList();
+            last.setTag("text", new NBTString(digit));
+            extra.addTag(last);
+            number.setTag("text", new NBTString("1"));
+            number.setTag("extra", extra);
+            parts.addTag(number);
+        }
+        assertEquals(List.of("11", "12"), sleepCounts(parts), "a plugin's 12/13, each number in two parts");
         send(new WrapperPlayServerSystemChatMessage(false, Component.text("hello")));
         assertArrayEquals(packets.before, packets.after, "other messages must pass unchanged");
-        assertFalse(packets.rewritten, "other messages must not even be written again");
     }
 
-    /** What chat text holds can need tables PacketEvents loads from files, so a message about anything else is not read. */
+    private List<String> sleepCounts(NBT arguments) throws Exception {
+        NBTCompound bar = new NBTCompound();
+        bar.setTag("translate", new NBTString("sleep.players_sleeping"));
+        bar.setTag("with", arguments);
+        var got = (TranslatableComponent) new WrapperPlayServerSystemChatMessage(send(new RawChat(bar))).getMessage();
+        return got.arguments().stream().map(argument -> plain(argument.asComponent())).toList();
+    }
+
+    /** Plugins can send a packet in a buffer that has no room for more, or that nobody may write to. */
     @Test
-    void otherChatMessagesPassUnread() throws Exception {
+    void aPacketThatCannotBeChangedIsNeverSentInPieces() throws Exception {
+        packets.sentIn = sent -> Unpooled.wrappedBuffer(packets.before.clone());
+        NBTList<NBTString> texts = NBTList.createStringList();
+        texts.addTag(new NBTString("2"));
+        texts.addTag(new NBTString("3"));
+        assertEquals(List.of("1", "2"), sleepCounts(texts));
+
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject), entry(viewer));
+        assertEquals(1, new WrapperPlayServerPlayerInfoUpdate(send(info)).getEntries().size(), "control: there is room for less");
+        packets.sentIn = ByteBuf::asReadOnly;
+        assertNull(send(info), "without the hidden player it can't be sent, so it must not be sent at all");
+    }
+
+    /** What chat text holds can need tables PacketEvents loads from files, so the text of a message is never decoded. */
+    @Test
+    void otherChatMessagesPassUnchanged() throws Exception {
         NBTCompound dialog = new NBTCompound(), click = new NBTCompound(), message = new NBTCompound();
         dialog.setTag("type", new NBTString("minecraft:unknown_to_packetevents"));
         click.setTag("action", new NBTString("show_dialog"));
@@ -584,10 +643,19 @@ class PacketEventsVisibilityTest {
         };
     }
 
+    /** After the name follows something PacketEvents can't read. It opens files for some of what can be there. */
     private PacketWrapper<?> richMetadata(byte flags) {
         return new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(new EntityData<>(0, EntityDataTypes.BYTE, flags),
                 new EntityData<>(2, EntityDataTypes.OPTIONAL_ADV_COMPONENT, Optional.of(Component.text("rich"))))) {
             @Override public void writeComponent(Component text) { writeNBTRaw(richText()); }
+            @Override public void write() {
+                super.write();
+                ByteBufHelper.writerIndex(getBuffer(), ByteBufHelper.writerIndex(getBuffer()) - 1); // the end mark
+                writeByte(10);
+                writeVarInt(9_999);
+                writeByte(1);
+                writeByte(255);
+            }
         };
     }
 

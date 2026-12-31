@@ -24,6 +24,7 @@ import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.UnaryOperator;
 
 import static org.mockito.Mockito.*;
 
@@ -34,8 +35,8 @@ public final class PacketEventsFixture implements AutoCloseable {
     final PlayerManager players = mock(PlayerManager.class);
     /** The bytes of the last packet as they went in and as they came out. */
     byte[] before, after;
-    /** Whether PacketEvents wrote the last packet again, even if the bytes came out the same. */
-    boolean rewritten;
+    /** The buffer the server or another plugin sends the packet in. Not each one can grow, or be written at all. */
+    UnaryOperator<ByteBuf> sentIn = UnaryOperator.identity();
     private final ServerVersion version;
     /** The files PacketEvents read, each once per JVM at the first use of what is in it. */
     private final List<String> filesRead = new ArrayList<>();
@@ -73,8 +74,9 @@ public final class PacketEventsFixture implements AutoCloseable {
         packet.writeVarInt(packet.getNativePacketId());
         packet.write();
         before = bytes(buffer);
+        buffer = sentIn.apply(buffer);
         filesRead.clear();
-        rewritten = PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state).getLastUsedWrapper() != null;
+        PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state);
         after = bytes(buffer);
         if (!filesRead.isEmpty()) throw new AssertionError("files read on a network thread: " + filesRead);
         return buffer.isReadable() ? EventCreationUtil.createSendEvent(user.getChannel(), user, viewer, buffer, true, state) : null;
