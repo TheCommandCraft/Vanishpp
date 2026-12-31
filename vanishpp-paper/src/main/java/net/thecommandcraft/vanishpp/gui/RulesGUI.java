@@ -76,10 +76,10 @@ public class RulesGUI implements Listener {
     public void onClick(InventoryClickEvent event) {
         if (!(event.getWhoClicked() instanceof Player viewer)) return;
         UUID viewerUuid = viewer.getUniqueId();
-        if (inventories.get(viewerUuid) != event.getView().getTopInventory()) return;
+        if (inventories.get(viewerUuid) != event.getInventory()) return;
 
         event.setCancelled(true);
-        if (event.getRawSlot() < 0 || event.getRawSlot() >= event.getView().getTopInventory().getSize()) return;
+        if (event.getRawSlot() < 0 || event.getRawSlot() >= event.getInventory().getSize()) return;
         ItemStack clicked = event.getCurrentItem();
         if (clicked == null || clicked.getType() == Material.AIR) return;
         ItemMeta meta = clicked.getItemMeta();
@@ -112,7 +112,7 @@ public class RulesGUI implements Listener {
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (inventories.get(event.getWhoClicked().getUniqueId()) == event.getView().getTopInventory())
+        if (inventories.get(event.getWhoClicked().getUniqueId()) == event.getInventory())
             event.setCancelled(true);
     }
 

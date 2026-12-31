@@ -1366,7 +1366,7 @@ public class PlayerListener implements Listener {
         if (!(event.getWhoClicked() instanceof Player viewer)) return;
         if (!plugin.invseeViewOnly.contains(viewer.getUniqueId())) return;
         int raw = event.getRawSlot();
-        int topSize = event.getView().getTopInventory().getSize();
+        int topSize = event.getInventory().getSize();
         if (raw >= 0 && raw < topSize) {
             event.setCancelled(true);
         } else if (event.getAction() == org.bukkit.event.inventory.InventoryAction.MOVE_TO_OTHER_INVENTORY
@@ -1379,7 +1379,7 @@ public class PlayerListener implements Listener {
     public void onInvseeDragLock(org.bukkit.event.inventory.InventoryDragEvent event) {
         if (!(event.getWhoClicked() instanceof Player viewer)) return;
         if (!plugin.invseeViewOnly.contains(viewer.getUniqueId())) return;
-        int topSize = event.getView().getTopInventory().getSize();
+        int topSize = event.getInventory().getSize();
         for (int raw : event.getRawSlots()) {
             if (raw < topSize) { event.setCancelled(true); return; }
         }
