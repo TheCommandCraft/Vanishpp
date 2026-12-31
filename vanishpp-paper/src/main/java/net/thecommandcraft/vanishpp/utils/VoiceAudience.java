@@ -30,6 +30,7 @@ public final class VoiceAudience {
         java.util.Set<UUID> online = new java.util.HashSet<>();
         plugin.getServer().getOnlinePlayers().forEach(player -> online.add(player.getUniqueId()));
         departing.removeIf(uuid -> !online.contains(uuid));
+        synchronized (this) { lastChange.keySet().retainAll(online); }
         for (Player player : plugin.getServer().getOnlinePlayers()) {
             publish(player);
         }

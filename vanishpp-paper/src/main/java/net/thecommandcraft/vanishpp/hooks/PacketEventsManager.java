@@ -6,15 +6,10 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
 import com.github.retrooper.packetevents.netty.buffer.UnpooledByteBufAllocationHelper;
-import com.github.retrooper.packetevents.protocol.component.ComponentTypes;
-import com.github.retrooper.packetevents.protocol.dialog.DialogTypes;
-import com.github.retrooper.packetevents.protocol.dialog.action.ActionTypes;
-import com.github.retrooper.packetevents.protocol.dialog.body.DialogBodyTypes;
-import com.github.retrooper.packetevents.protocol.dialog.input.InputControlTypes;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
-import com.github.retrooper.packetevents.protocol.item.type.ItemTypes;
+import com.github.retrooper.packetevents.protocol.nbt.*;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.protocol.particle.type.ParticleTypes;
 import com.github.retrooper.packetevents.protocol.player.ClientVersion;
@@ -29,19 +24,17 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.retrooper.packetevents.util.SpigotConversionUtil;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
 import net.thecommandcraft.vanishpp.Vanishpp;
 import org.bukkit.Bukkit;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 
-import java.nio.ByteBuffer;
-import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.logging.Level;
-import java.util.stream.Collectors;
 
 /**
  * The PacketEvents counterpart of {@link ProtocolLibManager}: does the same, used when ProtocolLib is not installed.
@@ -88,13 +81,6 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         EntityTypes.getById(version, 0);
         EntityDataTypes.getById(version, 0);
         ParticleTypes.getById(version, 0); // potion effects in a player's metadata
-        // What a dialog in a tooltip or a display name needs.
-        DialogTypes.getRegistry();
-        DialogBodyTypes.getRegistry();
-        InputControlTypes.getRegistry();
-        ActionTypes.getRegistry();
-        ItemTypes.getRegistry();
-        ComponentTypes.getRegistry();
         PacketEvents.getAPI().getEventManager().registerListener(this);
         plugin.getLogger().info("Hooked into PacketEvents.");
     }
@@ -155,23 +141,24 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     /**
      * Runs one filter. PacketEvents writes a packet again as soon as anyone has read it through a wrapper, so the
-     * wrapper of an unchanged packet is dropped: the client then gets the server's own bytes. A wrapper another plugin
-     * used before may hold changes that are not in those bytes yet. The filter then reads a copy with those changes.
-     * If that plugin told PacketEvents to discard them, its wrapper is dropped, or a later listener would send them after
-     * all. The packet itself is only written by PacketEvents.
+     * filter's own wrapper is always dropped: an unchanged packet keeps the server's own bytes, a changed one is written
+     * here, and later listeners read it from there. A wrapper another plugin used before may hold changes that are not in
+     * the packet yet. The filter then reads a copy with those changes. If that plugin told PacketEvents to discard them,
+     * its wrapper is dropped too, or a later listener would send them after all.
      */
     private void filter(PacketSendEvent event, String operation, boolean cancelOnFailure, Filter filter) {
         PacketWrapper<?> previous = event.needsReEncode() ? event.getLastUsedWrapper() : null;
-        Object packet = event.getByteBuf(), copy = null;
+        Object packet = event.getByteBuf();
+        int start = ByteBufHelper.readerIndex(packet);
         try {
-            if (previous != null) {
-                copy = UnpooledByteBufAllocationHelper.buffer();
-                writeTo(copy, previous);
-                event.setByteBuf(copy);
-            } else event.setLastUsedWrapper(null);
+            if (previous != null) event.setByteBuf(UnpooledByteBufAllocationHelper.wrappedBuffer(content(previous)));
+            else event.setLastUsedWrapper(null);
             if (filter.apply(event)) {
-                event.getLastUsedWrapper().setBuffer(packet);
-                event.markForReEncode(true);
+                byte[] changed = content(event.getLastUsedWrapper());
+                ByteBufHelper.readerIndex(packet, start);
+                ByteBufHelper.writerIndex(packet, start);
+                ByteBufHelper.writeBytes(packet, changed);
+                event.setLastUsedWrapper(null);
             } else event.setLastUsedWrapper(previous);
         } catch (Exception | LinkageError error) {
             event.setLastUsedWrapper(previous);
@@ -179,31 +166,61 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             logFailure(operation, event, cancelOnFailure, error);
         } finally {
             event.setByteBuf(packet);
-            if (copy != null) ByteBufHelper.release(copy);
         }
     }
 
-    private static void writeTo(Object buffer, PacketWrapper<?> wrapper) {
-        Object own = wrapper.getBuffer();
+    /** What the wrapper would write into the packet. */
+    private static byte[] content(PacketWrapper<?> wrapper) {
+        Object own = wrapper.getBuffer(), buffer = UnpooledByteBufAllocationHelper.buffer();
         wrapper.setBuffer(buffer);
         try {
             wrapper.write();
+            return ByteBufHelper.copyBytes(buffer);
         } finally {
             wrapper.setBuffer(own);
+            ByteBufHelper.release(buffer);
         }
     }
 
     /**
-     * The whole packet as text, to look for something in it. Reading a packet with chat text through a wrapper builds all
-     * of that text, so it only happens when the packet has what the filter looks for.
+     * Skips a chat text and returns its bytes, for {@link #writeText}. PacketEvents can't read every text, loses parts
+     * of some, and may open files to read one. The filters don't need any.
      */
-    private static String content(PacketSendEvent event, Charset charset) {
-        return new String(ByteBufHelper.copyBytes(event.getByteBuf()), charset);
+    private static Component readText(PacketWrapper<?> packet) {
+        int start = ByteBufHelper.readerIndex(packet.getBuffer());
+        packet.readNBTRaw();
+        byte[] text = new byte[ByteBufHelper.readerIndex(packet.getBuffer()) - start];
+        ByteBufHelper.getBytes(packet.getBuffer(), start, text);
+        return Component.text(new String(text, StandardCharsets.ISO_8859_1));
     }
 
-    private static String bytes(UUID uuid) {
-        return new String(ByteBuffer.allocate(16).putLong(uuid.getMostSignificantBits()).putLong(uuid.getLeastSignificantBits()).array(),
-                StandardCharsets.ISO_8859_1);
+    private static void writeText(PacketWrapper<?> packet, Component text) {
+        ByteBufHelper.writeBytes(packet.getBuffer(), ((TextComponent) text).content().getBytes(StandardCharsets.ISO_8859_1));
+    }
+
+    private static final class PlayerInfoPacket extends WrapperPlayServerPlayerInfoUpdate {
+        private PlayerInfoPacket(PacketSendEvent event) { super(event); }
+        @Override public Component readComponent() { return readText(this); }
+        @Override public void writeComponent(Component text) { writeText(this, text); }
+    }
+
+    private static final class SuggestionsPacket extends WrapperPlayServerTabComplete {
+        private SuggestionsPacket(PacketSendEvent event) { super(event); }
+        @Override public Component readComponent() { return readText(this); }
+        @Override public void writeComponent(Component text) { writeText(this, text); }
+    }
+
+    private static final class MetadataPacket extends WrapperPlayServerEntityMetadata {
+        private MetadataPacket(PacketSendEvent event) { super(event); }
+        @Override public Component readComponent() { return readText(this); }
+        @Override public void writeComponent(Component text) { writeText(this, text); }
+    }
+
+    private static final class ChatPacket extends WrapperPlayServerSystemChatMessage {
+        private NBT text; // no initial value: it would replace what the super constructor reads
+        private ChatPacket(PacketSendEvent event) { super(event); }
+        @Override public Component readComponent() { text = readNBTRaw(); return Component.empty(); }
+        @Override public void writeComponent(Component ignored) { writeNBTRaw(text); }
     }
 
     /** Reads the start of a packet without a wrapper, so movement packets are not decoded in full. */
@@ -259,8 +276,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         boolean allowed = published && plugin.getPermissionManager().canSee(viewer, subject);
         // Last: a player who leaves meanwhile ends the attempt before they stop being vanished.
         boolean current = showingAgain.get(pair) == attempt && viewer.isOnline() && subject.isOnline();
-        if (current && allowed && plugin.voiceAudience.canSee(pair.viewer(), pair.subject())) {
-            showingAgain.remove(pair, attempt);
+        if (current && allowed && plugin.voiceAudience.canSee(pair.viewer(), pair.subject()) && showingAgain.remove(pair, attempt)) {
             viewer.hidePlayer(plugin, subject);
             plugin.showTo(viewer, subject);
             return;
@@ -312,7 +328,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             case ENTITY_METADATA -> {
                 UUID subject = playerEntityIds.get(entityId);
                 return subject != null && plugin.isVanished(subject) && !subject.equals(event.getUser().getUUID())
-                        && revealToStaff(new WrapperPlayServerEntityMetadata(event));
+                        && revealToStaff(new MetadataPacket(event));
             }
             default -> { return false; }
         }
@@ -353,9 +369,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     private boolean filterPlayerInfo(PacketSendEvent event) {
         if (!plugin.getConfigManager().hideFromTabList || plugin.getRawVanishedPlayers().isEmpty()) return false;
-        String content = content(event, StandardCharsets.ISO_8859_1);
-        if (plugin.getRawVanishedPlayers().stream().noneMatch(id -> content.contains(bytes(id)) && mustHide(event, id))) return false;
-        var packet = new WrapperPlayServerPlayerInfoUpdate(event);
+        var packet = new PlayerInfoPacket(event);
         List<UUID> hidden = new ArrayList<>();
         var result = VanishPlayerInfoPolicy.filter(packet.getEntries(),
                 WrapperPlayServerPlayerInfoUpdate.PlayerInfo::getProfileId, id -> mustHide(event, id) && hidden.add(id));
@@ -372,12 +386,10 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         Set<String> hidden = new HashSet<>();
         online.forEach((uuid, player) -> { if (mustHide(event, uuid)) hidden.add(player.name()); });
         if (hidden.isEmpty()) return false;
-        String content = content(event, StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);
-        if (hidden.stream().noneMatch(content::contains)) return false;
-        var packet = new WrapperPlayServerTabComplete(event);
+        var packet = new SuggestionsPacket(event);
         var kept = packet.getCommandMatches().stream()
                 .filter(match -> !hidden.contains(match.getText().toLowerCase(Locale.ROOT)))
-                .collect(Collectors.toCollection(ArrayList::new)); // later listeners may change the list
+                .toList();
         if (kept.size() == packet.getCommandMatches().size()) return false;
         packet.setCommandMatches(kept);
         return true;
@@ -410,12 +422,28 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         int vanished = 0;
         for (var player : online.entrySet())
             if (player.getValue().world().equals(viewer.world()) && plugin.isVanished(player.getKey())) vanished++;
-        if (vanished == 0 || !content(event, StandardCharsets.UTF_8).contains(SleepStatusPolicy.KEY)) return false;
-        var packet = new WrapperPlayServerSystemChatMessage(event);
-        Component fixed = SleepStatusPolicy.rewrite(packet.getMessage(), vanished);
-        if (fixed == null) return false;
-        packet.setMessage(fixed);
+        if (vanished == 0) return false;
+        if (!(new ChatPacket(event).text instanceof NBTCompound bar) || !SleepStatusPolicy.KEY.equals(bar.getStringTagValueOrNull("translate")))
+            return false;
+        int[] counts;
+        try {
+            counts = sleepCounts(bar.getTagOrNull("with"));
+        } catch (NumberFormatException notNumbers) {
+            return false;
+        }
+        if (counts.length < 2 || (counts = SleepStatusPolicy.rewriteArgs(counts[0], counts[1], vanished)) == null) return false;
+        bar.setTag("with", new NBTIntArray(counts));
         return true;
+    }
+
+    /** The server sends the two numbers as they are, plugins may send them as texts. */
+    private static int[] sleepCounts(NBT arguments) {
+        if (arguments instanceof NBTIntArray numbers) return numbers.getValue();
+        if (!(arguments instanceof NBTList<?> list)) return new int[0];
+        return list.getTags().stream().limit(2).mapToInt(argument -> Integer.parseInt(
+                argument instanceof NBTNumber number ? String.valueOf(number.getAsInt())
+                        : argument instanceof NBTString text ? text.getValue()
+                        : argument instanceof NBTCompound text ? text.getStringTagValueOrNull("text") : null)).toArray();
     }
 
     // ── Silent containers ──
