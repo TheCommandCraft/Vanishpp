@@ -22,6 +22,9 @@ import io.netty.buffer.Unpooled;
 import io.netty.channel.embedded.EmbeddedChannel;
 import org.bukkit.entity.Player;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import static org.mockito.Mockito.*;
 
 /** Runs packets through PacketEvents' own event manager, readers and writers, without a server. */
@@ -34,6 +37,8 @@ public final class PacketEventsFixture implements AutoCloseable {
     /** Whether PacketEvents wrote the last packet again, even if the bytes came out the same. */
     boolean rewritten;
     private final ServerVersion version;
+    /** The files PacketEvents read, each once per JVM at the first use of what is in it. */
+    private final List<String> filesRead = new ArrayList<>();
 
     public PacketEventsFixture() { this(VERSION); }
 
@@ -41,7 +46,10 @@ public final class PacketEventsFixture implements AutoCloseable {
         this.version = version;
         PacketEventsAPI<?> api = mock(PacketEventsAPI.class);
         when(api.getEventManager()).thenReturn(events);
-        when(api.getSettings()).thenReturn(new PacketEventsSettings());
+        when(api.getSettings()).thenReturn(new PacketEventsSettings().customResourceProvider(path -> {
+            filesRead.add(path);
+            return PacketEventsSettings.class.getClassLoader().getResourceAsStream(path);
+        }));
         when(api.getLogManager()).thenReturn(mock(LogManager.class));
         when(api.getNettyManager()).thenReturn(new NettyManagerImpl());
         when(api.getPlayerManager()).thenReturn(players);
@@ -65,8 +73,10 @@ public final class PacketEventsFixture implements AutoCloseable {
         packet.writeVarInt(packet.getNativePacketId());
         packet.write();
         before = bytes(buffer);
+        filesRead.clear();
         rewritten = PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state).getLastUsedWrapper() != null;
         after = bytes(buffer);
+        if (!filesRead.isEmpty()) throw new AssertionError("files read on a network thread: " + filesRead);
         return buffer.isReadable() ? EventCreationUtil.createSendEvent(user.getChannel(), user, viewer, buffer, true, state) : null;
     }
 

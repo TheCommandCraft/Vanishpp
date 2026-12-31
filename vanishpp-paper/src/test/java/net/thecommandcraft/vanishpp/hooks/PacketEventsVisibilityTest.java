@@ -6,6 +6,8 @@ import be.seeseemelk.mockbukkit.entity.PlayerMock;
 import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
+import com.github.retrooper.packetevents.protocol.nbt.NBTCompound;
+import com.github.retrooper.packetevents.protocol.nbt.NBTString;
 import com.github.retrooper.packetevents.protocol.entity.EntityPositionData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
@@ -46,7 +48,7 @@ import java.util.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
-/** With PacketEvents, a viewer's client gets the same packets it gets with ProtocolLib (see {@link PacketVisibilityTest}). */
+/** What a viewer's client gets with PacketEvents; {@link PacketVisibilityTest} is the same for ProtocolLib. */
 class PacketEventsVisibilityTest {
     private ServerMock server;
     private Vanishpp plugin;
@@ -299,6 +301,23 @@ class PacketEventsVisibilityTest {
         assertFalse(packets.rewritten, "other messages must not even be written again");
     }
 
+    /** Reading a dialog needs tables PacketEvents loads from files, and a chat message about anything else needs no reading. */
+    @Test
+    void aMessageWithADialogPassesUnread() throws Exception {
+        NBTCompound body = new NBTCompound(), dialog = new NBTCompound(), click = new NBTCompound(), message = new NBTCompound();
+        body.setTag("type", new NBTString("minecraft:plain_message"));
+        body.setTag("contents", new NBTString("Be nice"));
+        dialog.setTag("type", new NBTString("minecraft:notice"));
+        dialog.setTag("title", new NBTString("Rules"));
+        dialog.setTag("body", body);
+        click.setTag("action", new NBTString("show_dialog"));
+        click.setTag("dialog", dialog);
+        message.setTag("text", new NBTString("Read the rules"));
+        message.setTag("click_event", click);
+        assertNotNull(send(new RawChat(message)));
+        assertArrayEquals(packets.before, packets.after);
+    }
+
     @Test
     void serverListLeavesOutVanishedPlayers() throws Exception {
         String sample = "{\"name\":\"%s\",\"id\":\"%s\"}";
@@ -380,9 +399,7 @@ class PacketEventsVisibilityTest {
         viewer.addAttachment(plugin, "vanishpp.see.level.5", true);
         subject.addAttachment(plugin, "vanishpp.vanish.level.1", true);
         PlayerMock staff = spy(viewer);
-        var field = Vanishpp.class.getDeclaredField("vanishScheduler");
-        field.setAccessible(true);
-        field.set(plugin, new Regions());
+        useRegions();
         plugin.voiceAudience.invalidateAll();
         var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject));
         assertNull(packets.send(staff, info), "unknown facts must hide");
@@ -427,6 +444,35 @@ class PacketEventsVisibilityTest {
         assertNotNull(packets.send(allowed, info));
     }
 
+    /** On Folia a player can leave between publishing their level and the decision on the viewer's thread. */
+    @Test
+    void aPlayerWhoLeftIsNotShownAgain() throws Exception {
+        viewerMaySee(true);
+        PlayerMock staff = spy(viewer);
+        useRegions();
+        plugin.voiceAudience.invalidateAll();
+        assertNull(packets.send(staff, new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))));
+        server.getScheduler().performTicks(6);
+        assertNotNull(plugin.voiceAudience.facts(subject.getUniqueId()), "control: the level is published");
+        subject.disconnect();
+        server.getScheduler().performTicks(12);
+        verify(staff, never()).showPlayer(plugin, subject);
+    }
+
+    @Test
+    void otherPlayersPermissionChangesDoNotEndTheAttempt() throws Exception {
+        viewerMaySee(true);
+        PlayerMock staff = spy(viewer);
+        useRegions();
+        plugin.voiceAudience.invalidateAll();
+        assertNull(packets.send(staff, new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))));
+        for (int tick = 0; tick < 20; tick++) {
+            plugin.voiceAudience.invalidate(UUID.randomUUID());
+            server.getScheduler().performTicks(1);
+        }
+        verify(staff).showPlayer(plugin, subject);
+    }
+
     @Test
     void staffWhoAreShownAPlayerOnVanishHaveTheirPermissionPublishedFirst() {
         viewerMaySee(false);
@@ -441,6 +487,25 @@ class PacketEventsVisibilityTest {
         assertNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)), "control: loaded");
         manager.unload();
         assertNotNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)));
+    }
+
+    /** A chat message as the server writes it, without PacketEvents knowing what is in it. */
+    private static final class RawChat extends PacketWrapper<RawChat> {
+        private final NBTCompound message;
+        RawChat(NBTCompound message) {
+            super(PacketType.Play.Server.SYSTEM_CHAT_MESSAGE);
+            this.message = message;
+        }
+        @Override public void write() {
+            writeNBTRaw(message);
+            writeBoolean(false);
+        }
+    }
+
+    private void useRegions() throws Exception {
+        var field = Vanishpp.class.getDeclaredField("vanishScheduler");
+        field.setAccessible(true);
+        field.set(plugin, new Regions());
     }
 
     /** Every player has a thread of their own, and the vanished player's is slow. */
