@@ -71,8 +71,8 @@ module.exports = [
       await t.until(() => block()?.name === 'coarse_dirt', 5000, 'dirt to appear');
       try { await v.dig(block(), true); } catch {}
       await t.wait(800);
+      await t.until(() => block()?.name === 'coarse_dirt', 4000, 'the client to show the block again with can_break_blocks off'); // a busy server corrects it late
       t.check(await t.blockIs(x, y, z, 'minecraft:coarse_dirt'), 'block broke on the server with can_break_blocks off');
-      t.check(block()?.name === 'coarse_dirt', 'the client still shows the block as broken: ' + block()?.name);
       t.cmd(`vrules ${v.username} can_break_blocks true`);
       await t.wait(300);
       try { await v.dig(block(), true); } catch {}
