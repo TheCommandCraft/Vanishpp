@@ -31,8 +31,14 @@ public final class PacketEventsFixture implements AutoCloseable {
     final PlayerManager players = mock(PlayerManager.class);
     /** The bytes of the last packet as they went in and as they came out. */
     byte[] before, after;
+    /** Whether PacketEvents wrote the last packet again, even if the bytes came out the same. */
+    boolean rewritten;
+    private final ServerVersion version;
 
-    public PacketEventsFixture() {
+    public PacketEventsFixture() { this(VERSION); }
+
+    public PacketEventsFixture(ServerVersion version) {
+        this.version = version;
         PacketEventsAPI<?> api = mock(PacketEventsAPI.class);
         when(api.getEventManager()).thenReturn(events);
         when(api.getSettings()).thenReturn(new PacketEventsSettings());
@@ -42,7 +48,7 @@ public final class PacketEventsFixture implements AutoCloseable {
         when(players.getChannel(any())).thenReturn(new EmbeddedChannel());
         when(api.isInitialized()).thenReturn(true);
         when(api.getServerManager()).thenReturn(new ServerManagerImpl() {
-            @Override public ServerVersion getVersion() { return VERSION; }
+            @Override public ServerVersion getVersion() { return version; }
         });
         PacketEvents.setAPI(api);
         PacketType.prepare();
@@ -52,21 +58,21 @@ public final class PacketEventsFixture implements AutoCloseable {
     PacketSendEvent send(Player viewer, PacketWrapper<?> packet) throws Exception {
         ConnectionState state = packet.getPacketTypeData().getPacketType() instanceof PacketType.Status.Server
                 ? ConnectionState.STATUS : ConnectionState.PLAY;
-        User user = new User(new EmbeddedChannel(), state, VERSION.toClientVersion(),
+        User user = new User(new EmbeddedChannel(), state, version.toClientVersion(),
                 viewer == null ? new UserProfile(null, null) : new UserProfile(viewer.getUniqueId(), viewer.getName()));
         ByteBuf buffer = Unpooled.buffer();
         packet.setBuffer(buffer);
         packet.writeVarInt(packet.getNativePacketId());
         packet.write();
         before = bytes(buffer);
-        PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state);
+        rewritten = PacketEventsImplHelper.handleClientBoundPacket(user.getChannel(), user, viewer, buffer, true, state).getLastUsedWrapper() != null;
         after = bytes(buffer);
         return buffer.isReadable() ? EventCreationUtil.createSendEvent(user.getChannel(), user, viewer, buffer, true, state) : null;
     }
 
     /** Hands one packet from the player's client to the listeners. */
     public void receive(Player player, PacketWrapper<?> packet) throws Exception {
-        User user = new User(new EmbeddedChannel(), ConnectionState.PLAY, VERSION.toClientVersion(),
+        User user = new User(new EmbeddedChannel(), ConnectionState.PLAY, version.toClientVersion(),
                 new UserProfile(player.getUniqueId(), player.getName()));
         ByteBuf buffer = Unpooled.buffer();
         packet.setBuffer(buffer);
@@ -81,6 +87,7 @@ public final class PacketEventsFixture implements AutoCloseable {
         return out;
     }
 
+    /** Call it after MockBukkit.unmock(): the plugin takes its listeners out when it is disabled. */
     @Override
     public void close() { PacketEvents.setAPI(null); }
 }

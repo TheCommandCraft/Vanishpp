@@ -32,9 +32,12 @@ import com.github.retrooper.packetevents.wrapper.status.server.WrapperStatusServ
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TranslatableComponent;
 import net.thecommandcraft.vanishpp.Vanishpp;
+import net.thecommandcraft.vanishpp.utils.BukkitSchedulerBridge;
 import net.thecommandcraft.vanishpp.utils.SilentContainerSessions;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.data.Openable;
+import org.bukkit.entity.Entity;
 import org.junit.jupiter.api.*;
 
 import java.util.*;
@@ -70,8 +73,8 @@ class PacketEventsVisibilityTest {
 
     @AfterEach
     void tearDown() {
-        if (packets != null) packets.close();
         MockBukkit.unmock();
+        if (packets != null) packets.close();
     }
 
     private void viewerMaySee(boolean allowed) {
@@ -170,6 +173,29 @@ class PacketEventsVisibilityTest {
                 "the packet is not about the hidden player any more, and the other plugin's change must stay");
     }
 
+    /** Whoever only reads a packet can tell PacketEvents not to write it again; the client then gets the original. */
+    @Test
+    void aPacketAnEarlierListenerOnlyReadStaysAsTheServerWroteIt() throws Exception {
+        int id = subject.getEntityId(), other = 90_000;
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.LOWEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                if (event.getPacketType() == PacketType.Play.Server.ENTITY_HEAD_LOOK) {
+                    var packet = new WrapperPlayServerEntityHeadLook(event);
+                    packet.setEntityId(packet.getEntityId() == id ? other : id);
+                } else if (event.getPacketType() == PacketType.Play.Server.SOUND_EFFECT) new WrapperPlayServerSoundEffect(event);
+                else return;
+                event.markForReEncode(false);
+            }
+        });
+        assertNotNull(send(new WrapperPlayServerEntityHeadLook(other, 10f)), "the discarded change must not count");
+        assertArrayEquals(packets.before, packets.after, "the discarded change must not be sent");
+        assertNull(send(new WrapperPlayServerEntityHeadLook(id, 10f)), "the client would get the packet about the hidden player");
+        openBarrel(8_388_609, 64, 7);
+        assertNull(send(chestSound(new Vector3d(8_388_609.5, 64.5, 7.5))), "the wrapper rounds this position, the packet does not");
+        assertNotNull(send(chestSound(new Vector3d(8_388_617.5, 64.5, 7.5))));
+        assertArrayEquals(packets.before, packets.after, "a sound that may pass must keep its exact position");
+    }
+
     @Test
     void aSpawnPacketTeachesTheEntityIdOfAnOnlinePlayer() throws Exception {
         int newId = 91_000;
@@ -232,6 +258,7 @@ class PacketEventsVisibilityTest {
         assertEquals(List.of("1", "2"), got.arguments().stream().map(a -> plain(a.asComponent())).toList(), "2/3 with one vanished player is 1/2");
         send(new WrapperPlayServerSystemChatMessage(false, Component.text("hello")));
         assertArrayEquals(packets.before, packets.after, "other messages must pass unchanged");
+        assertFalse(packets.rewritten, "other messages must not even be written again");
     }
 
     @Test
@@ -281,11 +308,78 @@ class PacketEventsVisibilityTest {
         verify(normal, never()).showPlayer(plugin, subject);
     }
 
+    /** The right to see a player can go, and the facts can be cleared, while the player is being shown again. */
+    @Test
+    void showingAgainFollowsWhatHoldsAtThatMoment() throws Exception {
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject));
+        viewerMaySee(true);
+        PlayerMock demoted = spy(viewer);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        assertNull(packets.send(demoted, info));
+        server.getScheduler().performTicks(1);
+        viewer.setOp(false);
+        server.getScheduler().performTicks(6);
+        verify(demoted, never()).showPlayer(plugin, subject);
+        assertNull(packets.send(demoted, info), "a viewer who lost the right in between must not get the player");
+
+        viewerMaySee(true);
+        PlayerMock staff = spy(viewer);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        assertNull(packets.send(staff, info));
+        server.getScheduler().performTicks(1);
+        plugin.voiceAudience.invalidate(viewer.getUniqueId());
+        server.getScheduler().performTicks(6);
+        verify(staff).showPlayer(plugin, subject);
+        assertNotNull(packets.send(staff, info), "facts cleared in between must not end the attempt");
+    }
+
+    /** On Folia the vanished player belongs to another thread, which publishes their level later. */
+    @Test
+    void showingAgainWaitsForTheOtherPlayersThread() throws Exception {
+        plugin.getConfigManager().layeredPermsEnabled = true;
+        viewer.addAttachment(plugin, "vanishpp.see", true);
+        viewer.addAttachment(plugin, "vanishpp.see.level.5", true);
+        subject.addAttachment(plugin, "vanishpp.vanish.level.1", true);
+        PlayerMock staff = spy(viewer);
+        var field = Vanishpp.class.getDeclaredField("vanishScheduler");
+        field.setAccessible(true);
+        field.set(plugin, new Regions());
+        plugin.voiceAudience.invalidateAll();
+        var info = new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject));
+        assertNull(packets.send(staff, info), "unknown facts must hide");
+        server.getScheduler().performTicks(12);
+        verify(staff).showPlayer(plugin, subject);
+        assertNotNull(packets.send(staff, info));
+    }
+
+    @Test
+    void staffWhoAreShownAPlayerOnVanishHaveTheirPermissionPublishedFirst() {
+        viewerMaySee(false);
+        viewer.setOp(true);
+        assertFalse(plugin.voiceAudience.canSee(viewer.getUniqueId(), subject.getUniqueId()), "control: the published permission is old");
+        plugin.refreshVisibilityWithGlow(subject);
+        assertTrue(plugin.voiceAudience.canSee(viewer.getUniqueId(), subject.getUniqueId()), "the packets that show the player would be dropped");
+    }
+
     @Test
     void unloadTakesTheListenerOut() throws Exception {
         assertNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)), "control: loaded");
         manager.unload();
         assertNotNull(send(new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)));
+    }
+
+    /** Every player has a thread of their own, and the vanished player's is slow. */
+    private final class Regions extends BukkitSchedulerBridge {
+        private UUID current;
+        Regions() { super(plugin); }
+        @Override public boolean owns(Entity entity) { return entity.getUniqueId().equals(current); }
+        @Override public void runEntityNow(Entity entity, Runnable task) { if (owns(entity)) task.run(); else runEntity(entity, task, null); }
+        @Override public void runEntity(Entity entity, Runnable task, Runnable retired) {
+            Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                current = entity.getUniqueId();
+                try { task.run(); } finally { current = null; }
+            }, entity.getUniqueId().equals(subject.getUniqueId()) ? 3L : 1L);
+        }
     }
 
     private static PlayerInfo entry(PlayerMock player) { return new PlayerInfo(new UserProfile(player.getUniqueId(), player.getName())); }

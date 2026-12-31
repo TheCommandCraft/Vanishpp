@@ -7,6 +7,8 @@ import com.comphenix.protocol.ProtocolLibrary;
 import com.comphenix.protocol.ProtocolManager;
 import com.comphenix.protocol.injector.packet.PacketRegistry;
 import com.comphenix.protocol.utility.MinecraftReflection;
+import com.github.retrooper.packetevents.PacketEvents;
+import com.github.retrooper.packetevents.manager.server.ServerVersion;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerEntityHeadLook;
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerSystemChatMessage;
 import net.kyori.adventure.text.Component;
@@ -30,8 +32,8 @@ class PacketLibraryChoiceTest {
 
     @AfterEach
     void tearDown() {
-        packets.close();
         MockBukkit.unmock();
+        packets.close();
     }
 
     /** True when PacketEvents hides a vanished player from a normal player. */
@@ -69,6 +71,19 @@ class PacketLibraryChoiceTest {
         String messages = joinAsAdmin();
         assertFalse(messages.contains("ProtocolLib") || messages.contains("PacketEvents"), messages);
         assertTrue(packetEventsHides(plugin), "PacketEvents must filter packets when it is the only library");
+        PlayerMock subject = (PlayerMock) server.getPlayer("HiddenStaff"), viewer = (PlayerMock) server.getPlayer("Observer");
+        server.getPluginManager().disablePlugin(plugin);
+        assertNotNull(packets.send(viewer, new WrapperPlayServerEntityHeadLook(subject.getEntityId(), 10f)), "a disabled Vanish++ must not filter any more");
+    }
+
+    /** PacketEvents reads its table of block states from a file at the first use, which must not be on a network thread. */
+    @Test
+    void theBlockTableIsLoadedAtStartup() {
+        packets.close();
+        packets = new PacketEventsFixture(ServerVersion.V_1_21_4); // no other test loads this version's table
+        MockBukkit.createMockPlugin("packetevents");
+        MockBukkit.load(Vanishpp.class);
+        verify(PacketEvents.getAPI().getLogManager()).info(startsWith("Finished loading block mappings for V_1_21_4"));
     }
 
     @Test
