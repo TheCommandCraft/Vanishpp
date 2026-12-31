@@ -48,7 +48,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     private static final long WARNING_INTERVAL_MS = 600_000L;
     /** How often showing a player again is tried, one tick apart, while permission facts are missing. */
     private static final int SHOW_AGAIN_TRIES = 40;
-    private static final int FLAGS_INDEX = 0, SILENT_INDEX = 4;
+    private static final int FLAGS_INDEX = 0, SILENT_INDEX = 4, METADATA_END = 255;
     private static final byte INVISIBLE = 0x20, GLOWING = 0x40;
 
     /** Volume, pitch and seed: what follows the position in a sound packet. */
@@ -62,6 +62,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     private final Map<UUID, Online> online = new ConcurrentHashMap<>();
     /** Player entity id -> player UUID, for online players only (never NPCs). */
     private final Map<Integer, UUID> playerEntityIds = new ConcurrentHashMap<>();
+    /** The flags last sent about a vanished player, before staff got them changed. */
+    private final Map<UUID, Byte> lastFlags = new ConcurrentHashMap<>();
     private final Map<String, Long> lastFailures = new ConcurrentHashMap<>();
     /** The attempts to show a player again; one that is no longer in here has ended. */
     private final Map<Pair, Object> showingAgain = new ConcurrentHashMap<>();
@@ -105,6 +107,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         if (player == null) return;
         UUID uuid = player.getUniqueId();
         online.remove(uuid);
+        lastFlags.remove(uuid);
         playerEntityIds.values().removeIf(uuid::equals);
         endShowingAgain(uuid);
     }
@@ -158,17 +161,16 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             event.setLastUsedWrapper(null);
             if (filter.apply(event)) changed = content(event.getLastUsedWrapper());
             event.setLastUsedWrapper(null);
-            if (changed != null) {
+            ByteBufHelper.readerIndex(packet, start);
+            if (changed != null && !Arrays.equals(changed, ByteBufHelper.copyBytes(packet))) {
                 writing = true;
-                ByteBufHelper.readerIndex(packet, start);
                 ByteBufHelper.writerIndex(packet, start);
                 ByteBufHelper.writeBytes(packet, changed);
             }
         } catch (Exception | LinkageError error) {
-            // A buffer without room for the change is still whole, but has what the change takes out.
             ByteBufHelper.writerIndex(packet, end);
             event.setLastUsedWrapper(previous);
-            boolean cancel = cancelOnFailure || writing;
+            boolean cancel = cancelOnFailure || writing; // the packet still has what the change takes out, or is half written
             if (cancel) event.setCancelled(true);
             logFailure(operation, event, cancel, error);
         } finally {
@@ -219,13 +221,15 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     }
 
     /**
-     * Reads a player's metadata up to {@link #SILENT_INDEX} and keeps the rest as it came, for the same reasons as with
-     * texts. The server sends metadata in the order of its indexes.
+     * A player's metadata up to the first value that is not of a {@link #SIMPLE} kind. From there on it is kept as it
+     * came, for the same reasons as with texts.
      */
     private static final class MetadataPacket extends PacketWrapper<MetadataPacket> {
+        private static final Set<EntityDataType<?>> SIMPLE = Set.of(EntityDataTypes.BYTE, EntityDataTypes.INT, EntityDataTypes.FLOAT,
+                EntityDataTypes.BOOLEAN, EntityDataTypes.ENTITY_POSE, EntityDataTypes.OPTIONAL_ADV_COMPONENT);
         private int entityId; // no initial values: they would replace what the super constructor reads
-        private List<EntityData<?>> data;
-        private byte[] rest;
+        private List<EntityData<?>> data, added;
+        private byte[] unread;
         private MetadataPacket(PacketSendEvent event) { super(event); }
         @Override public Component readComponent() { return readText(this); }
         @Override public void writeComponent(Component text) { writeText(this, text); }
@@ -235,25 +239,34 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         public void read() {
             entityId = readVarInt();
             data = new ArrayList<>();
+            added = new ArrayList<>();
+            unread = new byte[0];
             int start = ByteBufHelper.readerIndex(buffer);
-            for (int index; (index = readUnsignedByte()) <= SILENT_INDEX; start = ByteBufHelper.readerIndex(buffer)) {
+            for (int index; (index = readUnsignedByte()) != METADATA_END; start = ByteBufHelper.readerIndex(buffer)) {
                 var type = (EntityDataType<Object>) EntityDataTypes.getById(serverVersion.toClientVersion(), readVarInt());
+                if (type == null || !SIMPLE.contains(type)) {
+                    ByteBufHelper.readerIndex(buffer, start);
+                    unread = Arrays.copyOf(ByteBufHelper.copyBytes(buffer), ByteBufHelper.readableBytes(buffer) - 1);
+                    return;
+                }
                 data.add(new EntityData<>(index, type, type.read(this)));
             }
-            ByteBufHelper.readerIndex(buffer, start);
-            rest = ByteBufHelper.copyBytes(buffer);
         }
 
         @Override
-        @SuppressWarnings("unchecked")
         public void write() {
             writeVarInt(entityId);
-            for (EntityData<?> value : data) {
-                writeByte(value.getIndex());
-                writeVarInt(value.getType().getId(serverVersion.toClientVersion()));
-                ((EntityDataType<Object>) value.getType()).write(this, value.getValue());
-            }
-            ByteBufHelper.writeBytes(buffer, rest);
+            data.forEach(this::write);
+            ByteBufHelper.writeBytes(buffer, unread);
+            added.forEach(this::write);
+            writeByte(METADATA_END);
+        }
+
+        @SuppressWarnings("unchecked")
+        private void write(EntityData<?> value) {
+            writeByte(value.getIndex());
+            writeVarInt(value.getType().getId(serverVersion.toClientVersion()));
+            ((EntityDataType<Object>) value.getType()).write(this, value.getValue());
         }
     }
 
@@ -369,7 +382,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             case ENTITY_METADATA -> {
                 UUID subject = playerEntityIds.get(entityId);
                 return subject != null && plugin.isVanished(subject) && !subject.equals(event.getUser().getUUID())
-                        && revealToStaff(new MetadataPacket(event));
+                        && revealToStaff(new MetadataPacket(event), subject);
             }
             default -> { return false; }
         }
@@ -377,20 +390,28 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     /** Staff see a vanished player's body: not invisible, glowing if that is on, and not silent. */
     @SuppressWarnings("unchecked")
-    private boolean revealToStaff(MetadataPacket packet) {
-        boolean changed = false;
+    private boolean revealToStaff(MetadataPacket packet, UUID subject) {
+        boolean changed = false, flagsRead = false;
         for (EntityData<?> data : packet.data) {
             if (data.getIndex() == FLAGS_INDEX && data.getValue() instanceof Byte flags) {
-                byte shown = (byte) (flags & ~INVISIBLE);
-                if (plugin.getConfigManager().staffGlowEnabled) shown |= GLOWING;
-                ((EntityData<Byte>) data).setValue(shown);
-                changed |= shown != flags;
+                flagsRead = true;
+                lastFlags.put(subject, flags);
+                ((EntityData<Byte>) data).setValue(shownFlags(flags));
+                changed |= shownFlags(flags) != flags;
             } else if (data.getIndex() == SILENT_INDEX && Boolean.TRUE.equals(data.getValue())) {
                 ((EntityData<Boolean>) data).setValue(false);
                 changed = true;
             }
         }
-        return changed;
+        if (flagsRead || packet.unread.length == 0) return changed;
+        // Another plugin may have put them after what was not read. The client takes the last value.
+        packet.added.add(new EntityData<>(FLAGS_INDEX, EntityDataTypes.BYTE, shownFlags(lastFlags.getOrDefault(subject, (byte) 0))));
+        packet.added.add(new EntityData<>(SILENT_INDEX, EntityDataTypes.BOOLEAN, false));
+        return true;
+    }
+
+    private byte shownFlags(byte flags) {
+        return (byte) (flags & ~INVISIBLE | (plugin.getConfigManager().staffGlowEnabled ? GLOWING : 0));
     }
 
     @Override
