@@ -96,10 +96,22 @@ class PacketEventsVisibilityTest {
         assertEquals(4, got.getTransactionId().orElseThrow());
         assertEquals(5, got.getCommandRange().orElseThrow().getBegin());
         assertEquals(8, got.getCommandRange().orElseThrow().getEnd());
-        assertDoesNotThrow(() -> got.getCommandMatches().removeIf(match -> true), "later listeners change the same list");
 
         viewerMaySee(true);
         assertEquals(2, new WrapperPlayServerTabComplete(send(suggestions)).getCommandMatches().size());
+    }
+
+    @Test
+    void laterListenersCanChangeTheFilteredSuggestions() throws Exception {
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
+            @Override public void onPacketSend(PacketSendEvent event) {
+                new WrapperPlayServerTabComplete(event).getCommandMatches().removeIf(match -> match.getText().equals("other"));
+                event.markForReEncode(true);
+            }
+        });
+        var got = new WrapperPlayServerTabComplete(send(new WrapperPlayServerTabComplete(4, new CommandRange(5, 8), List.of(
+                new CommandMatch(subject.getName()), new CommandMatch(viewer.getName()), new CommandMatch("other")))));
+        assertEquals(List.of(viewer.getName()), got.getCommandMatches().stream().map(CommandMatch::getText).toList());
     }
 
     @Test
