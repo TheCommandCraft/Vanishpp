@@ -5,10 +5,12 @@ import com.github.retrooper.packetevents.event.PacketListenerAbstract;
 import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketSendEvent;
 import com.github.retrooper.packetevents.netty.buffer.ByteBufHelper;
+import com.github.retrooper.packetevents.netty.buffer.UnpooledByteBufAllocationHelper;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData;
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.world.states.WrappedBlockState;
 import com.github.retrooper.packetevents.protocol.world.states.type.StateTypes;
 import com.github.retrooper.packetevents.util.Vector3i;
 import com.github.retrooper.packetevents.wrapper.PacketWrapper;
@@ -33,12 +35,14 @@ import java.util.logging.Level;
  * The PacketEvents counterpart of {@link ProtocolLibManager}: filters the same packets, used when ProtocolLib is not
  * installed.
  *
- * <p>The packet filters run on network threads. They read only concurrent state that the server's own threads publish
- * (who is online and in which world, the permission facts, the silent containers), never a player or the world, and take
- * no lock. PacketEvents gives every viewer their own copy of a packet, so changing one never affects others.
+ * <p>The packet filters run on network threads. They read only state that the server's own threads publish (who is
+ * online and in which world, the permission facts, the silent containers), never a player or the world.
+ * PacketEvents gives every viewer their own copy of a packet, so changing one never affects others.
  */
 public class PacketEventsManager extends PacketListenerAbstract implements PacketHook {
     private static final long WARNING_INTERVAL_MS = 600_000L;
+    /** How often showing a player again is tried, one tick apart, while permission facts are missing. */
+    private static final int SHOW_AGAIN_TRIES = 40;
     private static final int FLAGS_INDEX = 0, SILENT_INDEX = 4;
     private static final byte INVISIBLE = 0x20, GLOWING = 0x40;
 
@@ -66,6 +70,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         if (!Bukkit.getPluginManager().isPluginEnabled("packetevents"))
             throw new IllegalStateException("PacketEvents is installed but disabled");
         for (Player player : Bukkit.getOnlinePlayers()) cachePlayer(player);
+        // PacketEvents reads its table of block states from a file at the first use: here, not on a network thread.
+        WrappedBlockState.getDefaultState(PacketEvents.getAPI().getServerManager().getVersion().toClientVersion(), StateTypes.BARREL);
         PacketEvents.getAPI().getEventManager().registerListener(this);
         plugin.getLogger().info("Hooked into PacketEvents.");
     }
@@ -121,21 +127,39 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     /**
      * Runs one filter. PacketEvents writes a packet again as soon as anyone has read it through a wrapper, so the
      * wrapper of an unchanged packet is dropped: the client then gets the server's own bytes. A wrapper another plugin
-     * used before may hold changes that are not in those bytes yet, so it is written first and then kept.
+     * used before may hold changes that are not in those bytes yet. The filter then reads a copy with those changes,
+     * unless that plugin told PacketEvents to discard them. The packet itself is only written by PacketEvents.
      */
     private void filter(PacketSendEvent event, String operation, boolean cancelOnFailure, Filter filter) {
         PacketWrapper<?> previous = event.getLastUsedWrapper();
+        Object packet = event.getByteBuf(), copy = null;
         try {
-            if (previous != null) {
-                ByteBufHelper.writerIndex(event.getByteBuf(), ByteBufHelper.readerIndex(event.getByteBuf()));
-                previous.write();
-            }
-            if (filter.apply(event)) event.markForReEncode(true);
-            else event.setLastUsedWrapper(previous);
+            if (previous != null && event.needsReEncode()) {
+                copy = UnpooledByteBufAllocationHelper.buffer();
+                writeTo(copy, previous);
+                event.setByteBuf(copy);
+            } else event.setLastUsedWrapper(null);
+            if (filter.apply(event)) {
+                event.getLastUsedWrapper().setBuffer(packet);
+                event.markForReEncode(true);
+            } else event.setLastUsedWrapper(previous);
         } catch (Exception | LinkageError error) {
             event.setLastUsedWrapper(previous);
             if (cancelOnFailure) event.setCancelled(true);
             logFailure(operation, event, cancelOnFailure, error);
+        } finally {
+            event.setByteBuf(packet);
+            if (copy != null) ByteBufHelper.release(copy);
+        }
+    }
+
+    private static void writeTo(Object buffer, PacketWrapper<?> wrapper) {
+        Object own = wrapper.getBuffer();
+        wrapper.setBuffer(buffer);
+        try {
+            wrapper.write();
+        } finally {
+            wrapper.setBuffer(own);
         }
     }
 
@@ -163,29 +187,36 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     /**
      * The published permission facts can be missing or old for a moment after a permission change. The server sends a tab
-     * entry or a spawn only once, so after dropping one, a live check follows on the viewer's own thread. If the viewer
-     * may see the player after all, the facts are published again and the server is made to send the player again.
+     * entry or a spawn only once, so after dropping one, the facts are published again and a live check follows on the
+     * viewer's own thread. If the viewer may see the player after all, the server is made to send the player again.
      */
     private void showAgainIfAllowed(PacketSendEvent event, UUID subject) {
         Player viewer = event.getPlayer();
         if (viewer == null) return;
         Pair pair = new Pair(event.getUser().getUUID(), subject);
         if (!showingAgain.add(pair)) return;
-        plugin.getVanishScheduler().runEntity(viewer, () -> {
-            Player target = Bukkit.getPlayer(subject);
-            if (target == null || !viewer.isOnline() || !plugin.getPermissionManager().canSee(viewer, target)) {
-                showingAgain.remove(pair);
-                return;
-            }
-            plugin.voiceAudience.publish(viewer);
-            plugin.voiceAudience.publish(target);
-            plugin.getVanishScheduler().runLaterEntity(viewer, () -> {
-                showingAgain.remove(pair);
-                if (!viewer.isOnline() || !target.isOnline() || !plugin.voiceAudience.canSee(pair.viewer(), subject)) return;
-                viewer.hidePlayer(plugin, target);
-                plugin.showTo(viewer, target);
-            }, 1L);
-        }, () -> showingAgain.remove(pair));
+        plugin.getVanishScheduler().runEntity(viewer,
+                () -> plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, SHOW_AGAIN_TRIES), 1L),
+                () -> showingAgain.remove(pair));
+    }
+
+    /** Runs on the viewer's thread. On Folia the subject's facts come from another thread, so they can take a few tries. */
+    private void showAgain(Player viewer, Pair pair, int tries) {
+        Player subject = Bukkit.getPlayer(pair.subject());
+        if (subject == null || !viewer.isOnline()) {
+            showingAgain.remove(pair);
+            return;
+        }
+        plugin.voiceAudience.publish(viewer);
+        plugin.voiceAudience.publish(subject);
+        boolean allowed = plugin.getPermissionManager().canSee(viewer, subject);
+        if (allowed && plugin.voiceAudience.canSee(pair.viewer(), pair.subject())) {
+            showingAgain.remove(pair);
+            viewer.hidePlayer(plugin, subject);
+            plugin.showTo(viewer, subject);
+        } else if (tries > 0 && (allowed || plugin.voiceAudience.facts(pair.subject()) == null)) {
+            plugin.getVanishScheduler().runLaterEntity(viewer, () -> showAgain(viewer, pair, tries - 1), 1L);
+        } else showingAgain.remove(pair);
     }
 
     // ── Entities ──

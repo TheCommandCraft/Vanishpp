@@ -1860,6 +1860,7 @@ public class Vanishpp extends JavaPlugin implements Listener {
                 continue;
             vanishScheduler.runEntityNow(observer, () -> {
             if (!observer.isOnline()) return;
+            voiceAudience.publish(observer); // the packet filters must know this before the player is sent again
             boolean canSee = permissionManager.canSee(observer, subject);
             if (isVanished(subject) && !canSee) {
                 hideFrom(observer, subject);

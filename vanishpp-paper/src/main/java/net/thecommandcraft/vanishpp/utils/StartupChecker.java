@@ -98,8 +98,6 @@ public class StartupChecker {
             + "  equipment, effects blocked for non-staff\n"
             + "• Ghost-proof spawning — spawn packets suppressed\n"
             + "  so vanished players never render client-side\n"
-            + "• Server list count — vanished players excluded\n"
-            + "  from the displayed online count\n"
             + "• Silent chests — lid animations & sounds\n"
             + "  suppressed when opening silently\n"
             + "• Staff glow — glowing outline shown to staff\n"

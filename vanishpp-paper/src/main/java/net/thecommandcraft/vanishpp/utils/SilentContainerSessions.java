@@ -8,15 +8,19 @@ import org.bukkit.Material;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Changed by one server thread at a time; read without a lock, because packet listeners read it on network threads. */
+/**
+ * Changed by one server thread at a time. Packet listeners read it on network threads without a lock, so everything they
+ * need to know about a block is replaced as one value.
+ */
 public final class SilentContainerSessions {
     public record Session(UUID id, UUID viewer, Set<String> blocks) {}
+    /** @param viewers who has the container open and must get its packets  @param closed the closed state of a barrel */
+    private record Container(Set<UUID> viewers, BlockData closed) {}
     private final Map<UUID, Session> current = new HashMap<>();
-    private final Map<UUID, Session> retained = new ConcurrentHashMap<>();
-    private final Map<String, BlockData> barrels = new ConcurrentHashMap<>();
-    private final Set<String> blocks = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Session> retained = new HashMap<>();
+    private final Map<String, Container> containers = new ConcurrentHashMap<>();
 
-    public Set<String> blocks() { return Collections.unmodifiableSet(blocks); }
+    public Set<String> blocks() { return Collections.unmodifiableSet(containers.keySet()); }
 
     public static String key(UUID world, int x, int y, int z) { return world + ":" + x + "," + y + "," + z; }
     public static String key(Block block) { return key(block.getWorld().getUID(), block.getX(), block.getY(), block.getZ()); }
@@ -25,37 +29,42 @@ public final class SilentContainerSessions {
         Session session = new Session(UUID.randomUUID(), viewer, Set.copyOf(keys));
         current.put(viewer, session);
         retained.put(session.id(), session);
-        blocks.addAll(keys);
+        BlockData closed = null;
         if (block.getType() == Material.BARREL) {
-            BlockData closed = block.getBlockData().clone();
+            closed = block.getBlockData().clone();
             if (closed instanceof Openable openable) openable.setOpen(false);
-            barrels.put(key(block), closed);
         }
+        for (String key : session.blocks()) update(key, closed);
         return session;
     }
 
     public synchronized Session close(UUID viewer) { return current.remove(viewer); }
 
     public synchronized void retire(Session session) {
-        if (session == null || !retained.containsKey(session.id())) return;
+        if (session == null || retained.remove(session.id()) == null) return;
         current.remove(session.viewer(), session);
-        for (String key : session.blocks()) {
-            if (retained.values().stream().noneMatch(other -> !other.id().equals(session.id()) && other.blocks().contains(key))) {
-                blocks.remove(key);
-                barrels.remove(key);
-            }
+        for (String key : session.blocks()) update(key, null);
+    }
+
+    /** Publishes who has the block open now. Without a new closed state the known one stays. */
+    private void update(String key, BlockData closed) {
+        Set<UUID> viewers = new HashSet<>();
+        for (Session session : retained.values()) if (session.blocks().contains(key)) viewers.add(session.viewer());
+        if (viewers.isEmpty()) {
+            containers.remove(key);
+            return;
         }
-        retained.remove(session.id()); // last, so the viewer's own packets are never held back
+        Container known = containers.get(key);
+        containers.put(key, new Container(Set.copyOf(viewers), closed != null || known == null ? closed : known.closed()));
     }
 
     public boolean suppress(UUID viewer, UUID world, int x, int y, int z) {
-        String key = key(world, x, y, z);
-        return blocks.contains(key) && retained.values().stream()
-                .noneMatch(session -> session.viewer().equals(viewer) && session.blocks().contains(key));
+        Container container = containers.get(key(world, x, y, z));
+        return container != null && !container.viewers().contains(viewer);
     }
 
     public BlockData closedBarrel(UUID world, int x, int y, int z) {
-        BlockData data = barrels.get(key(world, x, y, z));
-        return data == null ? null : data.clone();
+        Container container = containers.get(key(world, x, y, z));
+        return container == null || container.closed() == null ? null : container.closed().clone();
     }
 }

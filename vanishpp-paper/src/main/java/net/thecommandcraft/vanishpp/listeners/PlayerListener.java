@@ -1150,7 +1150,7 @@ public class PlayerListener implements Listener {
                                 TextDecoration.UNDERLINED)
                                 .clickEvent(ClickEvent.openUrl("https://github.com/dmulloy2/ProtocolLib/releases/"))
                                 .hoverEvent(HoverEvent.showText(net.kyori.adventure.text.Component.text(
-                                        "Click to open SpigotMC download page", NamedTextColor.GRAY))))
+                                        "Click to open its GitHub download page", NamedTextColor.GRAY))))
                         .append(net.kyori.adventure.text.Component.text(" or ", NamedTextColor.YELLOW))
                         .append(net.kyori.adventure.text.Component.text("[PacketEvents]", NamedTextColor.AQUA,
                                 TextDecoration.UNDERLINED)
