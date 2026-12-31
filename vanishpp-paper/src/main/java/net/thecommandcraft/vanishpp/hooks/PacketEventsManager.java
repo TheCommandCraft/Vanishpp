@@ -34,6 +34,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.stream.Collectors;
 
@@ -62,8 +63,8 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     private final Map<UUID, Online> online = new ConcurrentHashMap<>();
     /** Player entity id -> player UUID, for online players only (never NPCs). */
     private final Map<Integer, UUID> playerEntityIds = new ConcurrentHashMap<>();
-    /** The flags last sent about a vanished player, before staff got them changed. */
-    private final Map<UUID, Byte> lastFlags = new ConcurrentHashMap<>();
+    /** The flags last sent to a staff member about a vanished player, before the change for staff. */
+    private final Map<Pair, Byte> lastFlags = new ConcurrentHashMap<>();
     private final Map<String, Long> lastFailures = new ConcurrentHashMap<>();
     /** The attempts to show a player again; one that is no longer in here has ended. */
     private final Map<Pair, Object> showingAgain = new ConcurrentHashMap<>();
@@ -98,7 +99,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         if (player == null) return;
         UUID uuid = player.getUniqueId();
         Online known = online.put(uuid, new Online(player.getName().toLowerCase(Locale.ROOT), player.getWorld().getUID()));
-        if (known == null) endShowingAgain(uuid); // what is left from the player's last visit
+        if (known == null) forgetPairs(uuid); // what is left from the player's last visit
         playerEntityIds.put(player.getEntityId(), uuid);
     }
 
@@ -107,13 +108,14 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
         if (player == null) return;
         UUID uuid = player.getUniqueId();
         online.remove(uuid);
-        lastFlags.remove(uuid);
         playerEntityIds.values().removeIf(uuid::equals);
-        endShowingAgain(uuid);
+        forgetPairs(uuid);
     }
 
-    private void endShowingAgain(UUID uuid) {
-        showingAgain.keySet().removeIf(pair -> pair.viewer().equals(uuid) || pair.subject().equals(uuid));
+    private void forgetPairs(UUID uuid) {
+        Predicate<Pair> hasPlayer = pair -> pair.viewer().equals(uuid) || pair.subject().equals(uuid);
+        showingAgain.keySet().removeIf(hasPlayer);
+        lastFlags.keySet().removeIf(hasPlayer);
     }
 
     @Override
@@ -382,7 +384,7 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
             case ENTITY_METADATA -> {
                 UUID subject = playerEntityIds.get(entityId);
                 return subject != null && plugin.isVanished(subject) && !subject.equals(event.getUser().getUUID())
-                        && revealToStaff(new MetadataPacket(event), subject);
+                        && revealToStaff(new MetadataPacket(event), new Pair(event.getUser().getUUID(), subject));
             }
             default -> { return false; }
         }
@@ -390,12 +392,11 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
 
     /** Staff see a vanished player's body: not invisible, glowing if that is on, and not silent. */
     @SuppressWarnings("unchecked")
-    private boolean revealToStaff(MetadataPacket packet, UUID subject) {
-        boolean changed = false, flagsRead = false;
+    private boolean revealToStaff(MetadataPacket packet, Pair pair) {
+        boolean changed = false;
         for (EntityData<?> data : packet.data) {
             if (data.getIndex() == FLAGS_INDEX && data.getValue() instanceof Byte flags) {
-                flagsRead = true;
-                lastFlags.put(subject, flags);
+                lastFlags.put(pair, flags);
                 ((EntityData<Byte>) data).setValue(shownFlags(flags));
                 changed |= shownFlags(flags) != flags;
             } else if (data.getIndex() == SILENT_INDEX && Boolean.TRUE.equals(data.getValue())) {
@@ -403,9 +404,10 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
                 changed = true;
             }
         }
-        if (flagsRead || packet.unread.length == 0) return changed;
-        // Another plugin may have put them after what was not read. The client takes the last value.
-        packet.added.add(new EntityData<>(FLAGS_INDEX, EntityDataTypes.BYTE, shownFlags(lastFlags.getOrDefault(subject, (byte) 0))));
+        if (packet.unread.length == 0) return changed;
+        // Another plugin may have put them into what was not read. The client takes the last value, so they go to the end.
+        packet.data.removeIf(data -> data.getIndex() == FLAGS_INDEX || data.getIndex() == SILENT_INDEX);
+        packet.added.add(new EntityData<>(FLAGS_INDEX, EntityDataTypes.BYTE, shownFlags(lastFlags.getOrDefault(pair, (byte) 0))));
         packet.added.add(new EntityData<>(SILENT_INDEX, EntityDataTypes.BOOLEAN, false));
         return true;
     }
