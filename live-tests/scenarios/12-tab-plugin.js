@@ -23,7 +23,8 @@ async function startWithTab(t, { without, extra = [] } = {}) {
 module.exports = [
   {
     name: 'TAB plugin: the server restarts with TAB',
-    guard: true, // setup step; its control is the check that TAB really loaded
+    setup: true,
+    guard: true, // its control is the check that TAB really loaded
     timeout: 300000,
     run: t => startWithTab(t),
   },
@@ -48,6 +49,7 @@ module.exports = [
       await t.wait(3000); // TAB refreshes its teams and names on its own timers
       t.check(/\[V\].*TAB /.test(prefixOf(staff)), `TAB took the [V] away again: ${prefixOf(staff)}`);
       t.check(normal.mentions(v.username, since).length === 0, `a normal player got team packets about the vanished player: ${JSON.stringify(normal.mentions(v.username, since))}`);
+      t.check(!n.players[v.username], `TAB put the vanished player back into a normal player's tab list`);
       await t.vanish(v, false);
       await t.until(() => staff.teamOf[v.username] === tabTeam && /^TAB /.test(shown()), 5000,
         `staff to see TAB's own team and tab name again (team: ${staff.teamOf[v.username]} vs ${tabTeam}, tab: "${shown()}")`);
@@ -87,6 +89,7 @@ module.exports = [
   },
   {
     name: 'TAB plugin: the server restarts without TAB',
+    setup: true,
     guard: true,
     timeout: 300000,
     async run(t) {

@@ -16,7 +16,7 @@ Actions runs the tests on every pull request and on every push to `main`.
 ```bash
 mvn -DskipTests package -pl vanishpp-paper -am
 live-tests/run.sh                    # all tests against the built plugin
-live-tests/run.sh --only chest       # only tests whose file or name contains "chest"
+live-tests/run.sh --only chest       # only tests whose file or name contains "chest", with the restarts they need
 live-tests/run.sh --mutants          # test the tests (see below)
 live-tests/run.sh --mutants --shard 2/6   # only every 6th mutant from the 2nd (CI runs 6 shards in parallel)
 live-tests/run.sh --mutants --mutant keep-tab   # only mutants whose id contains "keep-tab"

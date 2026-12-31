@@ -66,13 +66,13 @@ module.exports = [
       await t.place(v);
       await t.vanish(v);
       const x = t.area.x + 1, y = t.ground, z = t.area.z;
-      t.cmd(`setblock ${x} ${y} ${z} minecraft:dirt`);
+      t.cmd(`setblock ${x} ${y} ${z} minecraft:coarse_dirt`); // grass spreads onto plain dirt
       const block = () => v.blockAt(v.entity.position.offset(1, 0, 0).floored());
-      await t.until(() => block()?.name === 'dirt', 5000, 'dirt to appear');
+      await t.until(() => block()?.name === 'coarse_dirt', 5000, 'dirt to appear');
       try { await v.dig(block(), true); } catch {}
       await t.wait(800);
-      t.check(await t.blockIs(x, y, z, 'minecraft:dirt'), 'block broke on the server with can_break_blocks off');
-      t.check(block()?.name === 'dirt', 'the client still shows the block as broken: ' + block()?.name);
+      t.check(await t.blockIs(x, y, z, 'minecraft:coarse_dirt'), 'block broke on the server with can_break_blocks off');
+      t.check(block()?.name === 'coarse_dirt', 'the client still shows the block as broken: ' + block()?.name);
       t.cmd(`vrules ${v.username} can_break_blocks true`);
       await t.wait(300);
       try { await v.dig(block(), true); } catch {}

@@ -19,13 +19,13 @@ async function staffWarning(t) {
 const again = ['01-core', '02-sleep-nightvision', '03-chests-pickup', '07-old-clients', '10-teams', '14-scoreboard', '16-appearance-edges', '17-keep-in-tab']
   .flatMap(file => require(`./${file}.js`));
 
-/** The copied tests only count with PacketEvents in use: --only can pick one without the restart before it. */
+/** The copied tests only count with PacketEvents in use. */
 const withPacketEvents = test => ({
   ...test,
   guard: true, // the mutants patch the ProtocolLib code and the code both share, and are checked once, on the originals
   name: 'PacketEvents: ' + test.name,
   async run(t) {
-    t.check(t.server.lines.slice(t.server.startedAt).some(l => HOOKED.test(l)), 'the server runs without PacketEvents; run the whole file (--only 19-packetevents)');
+    t.check(t.server.lines.slice(t.server.startedAt).some(l => HOOKED.test(l)), 'the server runs without PacketEvents');
     await test.run(t);
   },
 });
@@ -33,7 +33,8 @@ const withPacketEvents = test => ({
 module.exports = [
   {
     name: 'PacketEvents: the server restarts with PacketEvents and without ProtocolLib',
-    guard: true, // setup step; its control is the check that Vanish++ hooked into PacketEvents and not ProtocolLib
+    setup: true,
+    guard: true, // its control is the check that Vanish++ hooked into PacketEvents and not ProtocolLib
     timeout: 300000,
     async run(t) {
       await t.restartServer({ without: ['ProtocolLib'], extra: [PE_JAR] });
@@ -59,6 +60,7 @@ module.exports = [
   },
   {
     name: 'PacketEvents: the server restarts with PacketEvents and TAB',
+    setup: true,
     guard: true,
     timeout: 300000,
     run: t => tab.startWithTab(t, { without: ['ProtocolLib'], extra: [PE_JAR] }),
@@ -78,6 +80,7 @@ module.exports = [
   },
   {
     name: 'PacketEvents: the server restarts without PacketEvents',
+    setup: true,
     guard: true,
     timeout: 300000,
     async run(t) {

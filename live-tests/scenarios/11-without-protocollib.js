@@ -8,7 +8,8 @@ const { staffWarning } = require('./19-packetevents.js');
 
 const restartedWithout = {
   name: 'without ProtocolLib: the server restarts without ProtocolLib',
-  guard: true, // setup step; its control is the check that ProtocolLib really is gone
+  setup: true,
+  guard: true, // its control is the check that ProtocolLib really is gone
   timeout: 300000,
   async run(t) {
     await t.restartServer({ without: ['ProtocolLib'] });
@@ -20,6 +21,7 @@ const restartedWithout = {
 
 const restoredWith = {
   name: 'without ProtocolLib: ProtocolLib is back for the rest of the run',
+  setup: true,
   guard: true,
   timeout: 300000,
   async run(t) {

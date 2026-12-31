@@ -311,7 +311,9 @@ async function main() {
   if (!paper || !helper || plugins.length === 0) throw new Error('need --paper <jar>, --helper <jar> and at least one --plugin <jar>');
   const files = fs.readdirSync(path.join(__dirname, 'scenarios')).filter(f => f.endsWith('.js')).sort();
   const all = files.flatMap(f => require(path.join(__dirname, 'scenarios', f)).map(t => ({ ...t, file: f })));
-  const tests = all.filter(t => !only || label(t).includes(only));
+  // A file's restarts (setup: true) run whenever one of its other tests does, so --only never tests the wrong server.
+  const picked = t => !only || label(t).includes(only);
+  const tests = all.filter(t => picked(t) || (t.setup && all.some(o => o.file === t.file && !o.setup && picked(o))));
 
   const server = new Server({
     dir: path.join(__dirname, '.work', 'server-' + VERSION), java: opt('java', 'java'), paperJar: paper,

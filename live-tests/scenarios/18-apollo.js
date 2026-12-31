@@ -65,7 +65,8 @@ const uuidOf = (t, bot) => t.ask(`ltprobe uuid ${bot.username}`, /LTPROBE uuid/,
 module.exports = [
   {
     name: 'Apollo: the server restarts with Apollo',
-    guard: true, // setup step; its control is the check that Apollo and the hook really loaded
+    setup: true,
+    guard: true, // its control is the check that Apollo and the hook really loaded
     timeout: 300000,
     async run(t) {
       await t.restartServer({ extra: [APOLLO_JAR] });
@@ -100,6 +101,7 @@ module.exports = [
   },
   {
     name: 'Apollo: the server restarts without Apollo',
+    setup: true,
     guard: true,
     timeout: 300000,
     async run(t) {
