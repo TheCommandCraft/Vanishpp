@@ -54,6 +54,8 @@ module.exports = [
       t.check(normal.mentions(v.username, since).length === 0, `a normal player got team packets about the vanished player: ${JSON.stringify(normal.mentions(v.username, since))}`);
       const all = JSON.stringify(normal.mentions(v.username, vanishing));
       t.check(!/\[V\]|VANISHED/.test(all), `a normal player was sent the vanish prefix: ${all}`);
+      const joined = normal.packets.slice(vanishing).filter(p => (p.mode === 'add' || p.mode === 'join') && p.players.includes(v.username));
+      t.check(joined.length === 0, `a normal player was told the vanished player's team: ${JSON.stringify(joined)}`);
       t.check(!listedAgain, 'a normal player was sent a tab entry of the vanished player');
       t.check(!n.players[v.username], `TAB put the vanished player back into a normal player's tab list`);
       await t.vanish(v, false);

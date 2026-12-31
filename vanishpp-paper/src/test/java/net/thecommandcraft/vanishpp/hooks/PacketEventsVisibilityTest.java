@@ -105,6 +105,33 @@ class PacketEventsVisibilityTest {
         assertEquals(2, new WrapperPlayServerTabComplete(send(suggestions)).getCommandMatches().size());
     }
 
+    /**
+     * Vanish++ has no use for the text in a packet it changes, and PacketEvents can't read every text or write all of it
+     * again. So the others' texts have to come through byte for byte.
+     */
+    @Test
+    void textsInAChangedPacketStayAsTheServerWroteThem() throws Exception {
+        PlayerInfo visible = entry(viewer);
+        visible.setDisplayName(Component.text("rich"));
+        var actions = EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED, Action.UPDATE_DISPLAY_NAME);
+        assertNotNull(send(richInfo(actions, List.of(visible))));
+        byte[] onlyVisible = packets.before;
+        assertNotNull(send(richInfo(actions, List.of(entry(subject), visible))));
+        assertArrayEquals(onlyVisible, packets.after, "the hidden player's tab entry must go, the other must stay as it is");
+
+        CommandMatch other = new CommandMatch(viewer.getName(), Component.text("rich"));
+        assertNotNull(send(richSuggestions(List.of(other))));
+        onlyVisible = packets.before;
+        assertNotNull(send(richSuggestions(List.of(new CommandMatch(subject.getName()), other))));
+        assertArrayEquals(onlyVisible, packets.after, "the hidden name must go, the other suggestion must stay as it is");
+
+        viewerMaySee(true);
+        assertNotNull(send(richMetadata((byte) 0x40)));
+        byte[] glowing = packets.before;
+        assertNotNull(send(richMetadata((byte) 0x20)));
+        assertArrayEquals(glowing, packets.after, "staff see the player glow, and the name stays as it is");
+    }
+
     @Test
     void laterListenersCanChangeTheFilteredSuggestions() throws Exception {
         packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
@@ -459,6 +486,9 @@ class PacketEventsVisibilityTest {
         plugin.holdProxyJoin(subject);
         viewerMaySee(false);
         PlayerMock normal = spy(viewer);
+        var hook = Vanishpp.class.getDeclaredField("packetHook");
+        hook.setAccessible(true);
+        hook.set(plugin, manager); // the plugin tells it who leaves
         useRegions();
         plugin.voiceAudience.invalidateAll();
         assertNull(packets.send(normal, new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(subject))));
@@ -511,6 +541,45 @@ class PacketEventsVisibilityTest {
             writeNBTRaw(message);
             writeBoolean(false);
         }
+    }
+
+    /** A text that opens a dialog about an item. PacketEvents can't read the description, and would drop the item's name. */
+    private static NBTCompound richText() {
+        NBTCompound components = new NBTCompound(), item = new NBTCompound(), body = new NBTCompound(),
+                dialog = new NBTCompound(), click = new NBTCompound(), text = new NBTCompound();
+        components.setTag("minecraft:custom_name", new NBTString("Prize"));
+        item.setTag("id", new NBTString("minecraft:stone"));
+        item.setTag("components", components);
+        body.setTag("type", new NBTString("minecraft:item"));
+        body.setTag("item", item);
+        body.setTag("description", new NBTString("Win this"));
+        dialog.setTag("type", new NBTString("minecraft:notice"));
+        dialog.setTag("title", new NBTString("Prizes"));
+        dialog.setTag("body", body);
+        click.setTag("action", new NBTString("show_dialog"));
+        click.setTag("dialog", dialog);
+        text.setTag("text", new NBTString("rich"));
+        text.setTag("click_event", click);
+        return text;
+    }
+
+    private static PacketWrapper<?> richInfo(EnumSet<Action> actions, List<PlayerInfo> entries) {
+        return new WrapperPlayServerPlayerInfoUpdate(actions, entries) {
+            @Override public void writeComponent(Component text) { writeNBTRaw(richText()); }
+        };
+    }
+
+    private static PacketWrapper<?> richSuggestions(List<CommandMatch> matches) {
+        return new WrapperPlayServerTabComplete(4, new CommandRange(5, 8), matches) {
+            @Override public void writeComponent(Component text) { writeNBTRaw(richText()); }
+        };
+    }
+
+    private PacketWrapper<?> richMetadata(byte flags) {
+        return new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(new EntityData<>(0, EntityDataTypes.BYTE, flags),
+                new EntityData<>(2, EntityDataTypes.OPTIONAL_ADV_COMPONENT, Optional.of(Component.text("rich"))))) {
+            @Override public void writeComponent(Component text) { writeNBTRaw(richText()); }
+        };
     }
 
     private void useRegions() throws Exception {
