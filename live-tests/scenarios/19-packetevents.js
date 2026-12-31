@@ -66,7 +66,7 @@ module.exports = [
     timeout: 300000,
     run: t => tab.startWithTab(t, { without: ['ProtocolLib'], extra: [PE_JAR] }),
   },
-  ...tab.slice(1, -1).map(withPacketEvents),
+  ...tab.slice(1, -1).map(withPacketEvents).map(test => ({ ...test, run: async t => { tab.needsTab(t); await test.run(t); } })),
   {
     name: 'PacketEvents: with both installed Vanish++ uses ProtocolLib only',
     guard: true,

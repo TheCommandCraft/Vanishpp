@@ -43,8 +43,9 @@ class Server {
     fs.writeFileSync(path.join(this.dir, 'bukkit.yml'), 'settings:\n  allow-end: false\n');
     // mineflayer sends its position before confirming a teleport on older servers; Spigot's movement check then
     // keeps pulling the bot back until Paper kicks it for too many packets. Real clients don't do this.
+    // The later tests stand over 20000 blocks from the lobby, so the allowed distance has to be far above that.
     fs.writeFileSync(path.join(this.dir, 'spigot.yml'),
-      'settings:\n  moved-wrongly-threshold: 1000.0\n  moved-too-quickly-multiplier: 1000.0\n');
+      'settings:\n  moved-wrongly-threshold: 1000.0\n  moved-too-quickly-multiplier: 100000.0\n');
     const props = { ...PROPERTIES, 'server-port': String(this.port) };
     fs.writeFileSync(path.join(this.dir, 'server.properties'),
       Object.entries(props).map(([k, v]) => `${k}=${v}`).join('\n') + '\n');

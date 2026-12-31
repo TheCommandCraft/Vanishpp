@@ -101,3 +101,4 @@ module.exports = [
   },
 ];
 module.exports.startWithTab = startWithTab;
+module.exports.needsTab = needsTab;
