@@ -18,6 +18,7 @@ import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes;
 import com.github.retrooper.packetevents.protocol.entity.type.EntityTypes;
 import com.github.retrooper.packetevents.protocol.item.ItemStack;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
+import com.github.retrooper.packetevents.protocol.particle.Particle;
 import com.github.retrooper.packetevents.protocol.player.Equipment;
 import com.github.retrooper.packetevents.protocol.player.EquipmentSlot;
 import com.github.retrooper.packetevents.protocol.player.UserProfile;
@@ -316,6 +317,23 @@ class PacketEventsVisibilityTest {
         verify(packets.players, times(1)).sendPacket(any(), any(PacketWrapper.class));
     }
 
+    /** Other plugins may put the flags anywhere. Without the glow, nothing sends them again. The client takes the last value. */
+    @Test
+    void staffSeeAVanishedPlayerWhateverTheOrderOfTheMetadata() throws Exception {
+        plugin.getConfigManager().staffGlowEnabled = false;
+        viewerMaySee(true);
+        var flags = new EntityData<>(0, EntityDataTypes.BYTE, (byte) 0x22);
+        var silent = new EntityData<>(4, EntityDataTypes.BOOLEAN, true);
+        var particles = new EntityData<>(10, EntityDataTypes.PARTICLES, List.<Particle<?>>of());
+        send(new WrapperPlayServerEntityMetadata(subject.getEntityId(), List.of(flags, silent)));
+        for (var first : List.of(new EntityData<>(5, EntityDataTypes.BOOLEAN, true), particles)) {
+            Map<Integer, Object> seen = new HashMap<>();
+            for (var data : new WrapperPlayServerEntityMetadata(send(new WrapperPlayServerEntityMetadata(subject.getEntityId(),
+                    List.of(first, flags, silent)))).getEntityMetadata()) seen.put(data.getIndex(), data.getValue());
+            assertEquals(Map.of(first.getIndex(), first.getValue(), 0, (byte) 0x02, 4, false), seen, "invisible and silent off, the rest kept");
+        }
+    }
+
     @Test
     void silentContainersStayStillAndQuietForOthers() throws Exception {
         openBarrel(3, 64, 7);
@@ -396,6 +414,15 @@ class PacketEventsVisibilityTest {
         assertEquals(1, new WrapperPlayServerPlayerInfoUpdate(send(info)).getEntries().size(), "control: there is room for less");
         packets.sentIn = ByteBuf::asReadOnly;
         assertNull(send(info), "without the hidden player it can't be sent, so it must not be sent at all");
+
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.LOWEST) {
+            @Override public void onPacketSend(PacketSendEvent event) { new WrapperPlayServerPlayerInfoUpdate(event); }
+        });
+        packets.events.registerListener(new PacketListenerAbstract(PacketListenerPriority.HIGHEST) {
+            @Override public void onPacketSend(PacketSendEvent event) { event.markForReEncode(false); }
+        });
+        assertNotNull(send(new WrapperPlayServerPlayerInfoUpdate(EnumSet.of(Action.ADD_PLAYER, Action.UPDATE_LISTED), entry(viewer))),
+                "a packet that others only read needs no writing");
     }
 
     /** What chat text holds can need tables PacketEvents loads from files, so the text of a message is never decoded. */
