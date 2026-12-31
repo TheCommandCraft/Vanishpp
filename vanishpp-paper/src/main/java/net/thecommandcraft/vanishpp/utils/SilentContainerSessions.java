@@ -1,7 +1,9 @@
 package net.thecommandcraft.vanishpp.utils;
 
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Openable;
 import org.bukkit.Material;
 
@@ -68,11 +70,17 @@ public final class SilentContainerSessions {
      * of its open side; facing east, up or south that is already the edge of the next block.
      */
     public boolean suppressSound(UUID viewer, UUID world, int x, int y, int z) {
-        if (suppress(viewer, world, x >> 3, y >> 3, z >> 3)) return true;
-        int east = x & 7, up = y & 7, south = z & 7;
-        if (east == 0 && up == 4 && south == 4) return suppress(viewer, world, (x >> 3) - 1, y >> 3, z >> 3);
-        if (east == 4 && up == 0 && south == 4) return suppress(viewer, world, x >> 3, (y >> 3) - 1, z >> 3);
-        return east == 4 && up == 4 && south == 0 && suppress(viewer, world, x >> 3, y >> 3, (z >> 3) - 1);
+        return suppress(viewer, world, x >> 3, y >> 3, z >> 3) || suppressSide(viewer, world, x, y, z, BlockFace.EAST)
+                || suppressSide(viewer, world, x, y, z, BlockFace.UP) || suppressSide(viewer, world, x, y, z, BlockFace.SOUTH);
+    }
+
+    /** Whether the sound comes from the middle of this side of a silent barrel that opens there. */
+    private boolean suppressSide(UUID viewer, UUID world, int x, int y, int z, BlockFace side) {
+        int middleX = x - 4 * side.getModX(), middleY = y - 4 * side.getModY(), middleZ = z - 4 * side.getModZ();
+        if ((middleX & 7) != 4 || (middleY & 7) != 4 || (middleZ & 7) != 4) return false;
+        Container container = containers.get(key(world, middleX >> 3, middleY >> 3, middleZ >> 3));
+        return container != null && !container.viewers().contains(viewer)
+                && container.closed() instanceof Directional barrel && barrel.getFacing() == side;
     }
 
     public BlockData closedBarrel(UUID world, int x, int y, int z) {

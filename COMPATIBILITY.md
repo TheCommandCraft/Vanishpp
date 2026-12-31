@@ -34,7 +34,7 @@ EssentialsX private messages, including replies, nicknames and wildcard recipien
 
 Incognito changes display and tab text, including TAB's name override; it does not replace the authenticated profile, UUID or skin. Simple Voice Chat isolation filters outgoing sound events instead of changing the disabled icon.
 
-ProtocolLib and PacketEvents filter the same packets. Only one is used: ProtocolLib when it is installed, otherwise PacketEvents 2.15.1 or newer. Install the PacketEvents plugin itself; Vanish++ does not include it. PacketEvents cannot start again while players are online, so restart the server instead of using `/reload`.
+Vanish++ has the same features with ProtocolLib and with PacketEvents. Only one is used: ProtocolLib when it is installed, otherwise PacketEvents 2.15.1 or newer. Install the PacketEvents plugin itself; Vanish++ does not include it. PacketEvents cannot start again while players are online, so restart the server instead of using `/reload`.
 
 With Apollo (Lunar Client) installed, Team View updates are filtered per viewer, so players who cannot see a vanished teammate get no marker for them. `vanish-effects.hide-from-tab-list: false` keeps vanished players' tab entries for viewers who cannot see them; the body and nametag stay hidden.
 

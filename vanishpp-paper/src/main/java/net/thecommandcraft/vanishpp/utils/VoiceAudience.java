@@ -7,6 +7,7 @@ import org.bukkit.entity.Player;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /** Async and cross-region callbacks read immutable facts published from player-owned tasks. */
 public final class VoiceAudience {
@@ -31,15 +32,21 @@ public final class VoiceAudience {
         }
     }
 
-    public void publish(Player player) {
-        if (departing.contains(player.getUniqueId())) return;
+    public void publish(Player player) { publish(player, published -> {}); }
+
+    /** @param done gets, on the player's thread, whether the facts were published; not if something cleared them meanwhile */
+    public void publish(Player player, Consumer<Boolean> done) {
         long ticket = generation;
         plugin.getVanishScheduler().runEntityNow(player, () -> {
-            if (!player.isOnline()) return;
-            Facts facts = plugin.getPermissionManager().voiceFacts(player);
-            synchronized (this) {
-                if (ticket == generation) players.put(player.getUniqueId(), facts);
+            boolean published = false;
+            if (player.isOnline() && !departing.contains(player.getUniqueId())) {
+                Facts facts = plugin.getPermissionManager().voiceFacts(player);
+                synchronized (this) {
+                    published = ticket == generation;
+                    if (published) players.put(player.getUniqueId(), facts);
+                }
             }
+            done.accept(published);
         });
     }
 
