@@ -12,6 +12,10 @@ All notable changes to this project will be documented in this file.
 ### Changed
 - **The missing-dependency warning only shows when neither ProtocolLib nor PacketEvents is installed**, and it names and links both.
 
+### Fixed
+- **A barrel opened silently could still be heard.** Barrels sound from their open side, so facing up, south or east the sound counted as coming from the next block.
+- **Closing a silent container could hold back a sound or lid movement from the player who had it open.**
+
 ## [1.2.4] - 2026-12-13
 
 **Priority:** feature

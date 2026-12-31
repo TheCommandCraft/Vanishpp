@@ -491,10 +491,10 @@ public class ProtocolLibManager implements PacketHook {
             private boolean matchesSilentBlock(PacketContainer packet, Player observer) {
                 for (int offset = 0; offset <= 3; offset++) {
                     try {
-                        int bx = packet.getIntegers().read(offset) >> 3;
-                        int by = packet.getIntegers().read(offset + 1) >> 3;
-                        int bz = packet.getIntegers().read(offset + 2) >> 3;
-                        if (ProtocolLibManager.this.plugin.silentContainers.suppress(observer.getUniqueId(), observer.getWorld().getUID(), bx, by, bz))
+                        int x = packet.getIntegers().read(offset);
+                        int y = packet.getIntegers().read(offset + 1);
+                        int z = packet.getIntegers().read(offset + 2);
+                        if (ProtocolLibManager.this.plugin.silentContainers.suppressSound(observer.getUniqueId(), observer.getWorld().getUID(), x, y, z))
                             return true;
                     } catch (Exception ignored) {}
                 }

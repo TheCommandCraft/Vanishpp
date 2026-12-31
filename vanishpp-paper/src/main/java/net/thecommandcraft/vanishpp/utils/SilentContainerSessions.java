@@ -63,6 +63,18 @@ public final class SilentContainerSessions {
         return container != null && !container.viewers().contains(viewer);
     }
 
+    /**
+     * The same for a sound at this position, in eighths of a block as the packet has it. A barrel sounds from the middle
+     * of its open side; facing east, up or south that is already the edge of the next block.
+     */
+    public boolean suppressSound(UUID viewer, UUID world, int x, int y, int z) {
+        if (suppress(viewer, world, x >> 3, y >> 3, z >> 3)) return true;
+        int east = x & 7, up = y & 7, south = z & 7;
+        if (east == 0 && up == 4 && south == 4) return suppress(viewer, world, (x >> 3) - 1, y >> 3, z >> 3);
+        if (east == 4 && up == 0 && south == 4) return suppress(viewer, world, x >> 3, (y >> 3) - 1, z >> 3);
+        return east == 4 && up == 4 && south == 0 && suppress(viewer, world, x >> 3, y >> 3, (z >> 3) - 1);
+    }
+
     public BlockData closedBarrel(UUID world, int x, int y, int z) {
         Container container = containers.get(key(world, x, y, z));
         return container == null || container.closed() == null ? null : container.closed().clone();

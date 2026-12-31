@@ -371,12 +371,14 @@ public class PacketEventsManager extends PacketListenerAbstract implements Packe
     private boolean filterContainer(PacketSendEvent event, PacketType.Play.Server type) {
         Online viewer = online.get(event.getUser().getUUID());
         if (viewer == null || plugin.silentlyOpenedBlocks.isEmpty()) return false;
-        Vector3i at = peek(event, type == PacketType.Play.Server.BLOCK_ACTION ? PacketWrapper::readBlockPosition : packet -> {
+        boolean sound = type == PacketType.Play.Server.SOUND_EFFECT;
+        Vector3i at = peek(event, !sound ? PacketWrapper::readBlockPosition : packet -> {
             // Eighths of a block as integers, counted from the end; the wrapper rounds them at large coordinates.
             ByteBufHelper.skipBytes(packet.buffer, ByteBufHelper.readableBytes(packet.buffer) - SOUND_TAIL - SOUND_POSITION);
-            return new Vector3i(packet.readInt() >> 3, packet.readInt() >> 3, packet.readInt() >> 3);
+            return new Vector3i(packet.readInt(), packet.readInt(), packet.readInt());
         });
-        if (suppressed(event, viewer, at.x, at.y, at.z)) event.setCancelled(true);
+        if (sound ? plugin.silentContainers.suppressSound(event.getUser().getUUID(), viewer.world(), at.x, at.y, at.z)
+                : suppressed(event, viewer, at.x, at.y, at.z)) event.setCancelled(true);
         return false;
     }
 
