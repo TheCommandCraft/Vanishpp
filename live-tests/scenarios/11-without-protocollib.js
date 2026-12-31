@@ -40,8 +40,8 @@ module.exports = [
       t.check(/ProtocolLib or PacketEvents Missing/.test(warning.subtitle), `the title should name both, got "${warning.subtitle}"`);
     },
   },
-  // Hiding itself never needs a packet library; only name completion in other plugins' commands does.
-  ...core.filter(test => !/tab-complete/.test(test.name)).map(test => ({ ...test, guard: true, name: 'without ProtocolLib: ' + test.name })),
+  // Hiding itself never needs a packet library; only name completion in other plugins' commands and the glow do.
+  ...core.filter(test => !/tab-complete|glow/.test(test.name)).map(test => ({ ...test, guard: true, name: 'without ProtocolLib: ' + test.name })),
   // Same code path as with ProtocolLib, so the mutants are checked once, on the 10-teams originals.
   ...teams.map(test => ({ ...test, guard: true, name: 'without ProtocolLib: ' + test.name })),
   restoredWith,

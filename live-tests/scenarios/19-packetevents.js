@@ -4,6 +4,7 @@
 const path = require('path');
 const PE_JAR = path.join(__dirname, '..', '.cache', 'packetevents-spigot-2.15.1.jar');
 const tab = require('./12-tab-plugin.js');
+const { namesAfterReload } = require('./13-uninstall.js');
 const HOOKED = /\[Vanishpp\] Hooked into PacketEvents/;
 
 /** What a staff member is told about a missing packet library when they join: the chat lines and the subtitle. */
@@ -50,6 +51,12 @@ module.exports = [
     },
   },
   ...again.map(withPacketEvents),
+  {
+    name: 'PacketEvents: reload: after /reload a vanished name stays out of other plugins\' commands',
+    guard: true, // like the copied tests
+    timeout: 300000,
+    run: namesAfterReload(HOOKED, { without: ['ProtocolLib'], extra: [PE_JAR] }),
+  },
   {
     name: 'PacketEvents: the server restarts with PacketEvents and TAB',
     guard: true,

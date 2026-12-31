@@ -32,6 +32,30 @@ const noErrors = (t, ...models) => {
     t.check(m.errors.length === 0, `${who}'s client got team packets a real client cannot handle:\n      ${m.errors.join('\n      ')}`);
 };
 
+/** /reload starts the packet library and Vanish++ again under connected players: names must stay hidden with it. */
+const namesAfterReload = (hooked, plugins = {}) => async t => {
+  if (t.botsNeedVia) t.skip(`the bots need ViaVersion to join ${t.mc}, and ViaVersion kicks everyone on a reload`);
+  await t.restartServer({ ...plugins, without: ['ViaVersion', 'ViaBackwards', ...(plugins.without || [])] });
+  try {
+    const [v, o] = await t.bots(2);
+    const suggested = async () => JSON.stringify(await o.tabComplete('/ltnames LtBot')).includes(`"${v.username}"`);
+    t.check(await suggested(), 'control: the name should be suggested before vanishing');
+    await t.vanish(v);
+    t.check(!(await suggested()), 'control: the name should be hidden before the reload');
+    const from = t.server.lines.length;
+    await t.ask('bukkit:reload confirm', /Reload complete/i, 60000);
+    t.check(t.server.lines.slice(from).some(l => hooked.test(l)), `Vanish++ did not log ${hooked} after the reload`);
+    await t.until(async () => t.isVanished(v), 10000, 'the player to still be vanished after the reload');
+    await t.wait(1000);
+    t.check(!(await suggested()), 'the vanished name is suggested after the reload');
+    t.check(!o.players[v.username], 'the vanished player is in the player list after the reload');
+    await t.vanish(v, false);
+    await t.until(suggested, 5000, 'the name to be suggested again after unvanishing');
+  } finally {
+    await t.restartServer(); // ViaVersion back for the following tests
+  }
+};
+
 module.exports = [
   {
     name: 'uninstall: disabling Vanish++ while a player is vanished leaves every client as it would be without it',
@@ -90,4 +114,10 @@ module.exports = [
       }
     },
   },
+  {
+    name: 'reload: after /reload a vanished name stays out of other plugins\' commands',
+    timeout: 300000,
+    run: namesAfterReload(/\[Vanishpp\] Hooked into ProtocolLib/),
+  },
 ];
+module.exports.namesAfterReload = namesAfterReload;
