@@ -234,6 +234,9 @@ class PacketEventsVisibilityTest {
         assertNotNull(send(new WrapperPlayServerBlockAction(elsewhere, 1, 1, 1)));
         assertNull(send(chestSound(new Vector3d(3.5, 64.5, 7.5))), "the container must be silent for others");
         assertNotNull(send(chestSound(new Vector3d(9.5, 64.5, 7.5))));
+        assertNull(send(chestSound(new Vector3d(3.5, 65, 7.5))), "a barrel sounds from its open side, here its top");
+        assertNotNull(send(chestSound(new Vector3d(3.25, 65, 7.5))), "steps on top of it stay");
+        assertNotNull(send(chestSound(new Vector3d(9.5, 65, 7.5))));
         assertNotNull(packets.send(subject, new WrapperPlayServerBlockAction(at, 1, 1, 1)), "the player who opened it sees it move");
         openBarrel(8_388_609, 64, 7);
         assertNull(send(chestSound(new Vector3d(8_388_609.5, 64.5, 7.5))), "also far away from the world's center");
@@ -321,6 +324,7 @@ class PacketEventsVisibilityTest {
         server.getScheduler().performTicks(6);
         verify(demoted, never()).showPlayer(plugin, subject);
         assertNull(packets.send(demoted, info), "a viewer who lost the right in between must not get the player");
+        server.getScheduler().performTicks(6); // that packet started another attempt
 
         viewerMaySee(true);
         PlayerMock staff = spy(viewer);

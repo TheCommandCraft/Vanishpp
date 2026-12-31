@@ -32,19 +32,29 @@ const noErrors = (t, ...models) => {
     t.check(m.errors.length === 0, `${who}'s client got team packets a real client cannot handle:\n      ${m.errors.join('\n      ')}`);
 };
 
-/** /reload starts the packet library and Vanish++ again under connected players: names must stay hidden with it. */
-const namesAfterReload = (hooked, plugins = {}) => async t => {
+/**
+ * /reload starts the packet library and Vanish++ again: names must stay hidden with it. `online: false` lets the players
+ * leave before it and join after it, for a library that can't start again under connected players.
+ */
+const namesAfterReload = (hooked, plugins = {}, { online = true } = {}) => async t => {
   if (t.botsNeedVia) t.skip(`the bots need ViaVersion to join ${t.mc}, and ViaVersion kicks everyone on a reload`);
   await t.restartServer({ ...plugins, without: ['ViaVersion', 'ViaBackwards', ...(plugins.without || [])] });
   try {
-    const [v, o] = await t.bots(2);
+    let [v, o] = await t.bots(2);
+    t.cmd(`deop ${o.username}`); // an operator from an earlier test sees every name
     const suggested = async () => JSON.stringify(await o.tabComplete('/ltnames LtBot')).includes(`"${v.username}"`);
     t.check(await suggested(), 'control: the name should be suggested before vanishing');
     await t.vanish(v);
     t.check(!(await suggested()), 'control: the name should be hidden before the reload');
     const from = t.server.lines.length;
+    if (!online) for (const bot of [v, o]) {
+      const left = t.server.waitFor(new RegExp(`${bot.username} (left the game|lost connection)`), 10000);
+      bot.quit();
+      await left;
+    }
     await t.ask('bukkit:reload confirm', /Reload complete/i, 60000);
     t.check(t.server.lines.slice(from).some(l => hooked.test(l)), `Vanish++ did not log ${hooked} after the reload`);
+    if (!online) [v, o] = await t.bots(2);
     await t.until(async () => t.isVanished(v), 10000, 'the player to still be vanished after the reload');
     await t.wait(1000);
     t.check(!(await suggested()), 'the vanished name is suggested after the reload');
@@ -53,6 +63,8 @@ const namesAfterReload = (hooked, plugins = {}) => async t => {
     await t.until(suggested, 5000, 'the name to be suggested again after unvanishing');
   } finally {
     await t.restartServer(); // ViaVersion back for the following tests
+    const [back] = await t.bots(1); // still vanished when the test stopped early
+    if (await t.isVanished(back)) await t.vanish(back, false);
   }
 };
 

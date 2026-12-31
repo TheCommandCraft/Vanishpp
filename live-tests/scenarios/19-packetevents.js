@@ -53,10 +53,11 @@ module.exports = [
   },
   ...again.map(withPacketEvents),
   {
+    // PacketEvents 2.15.1 itself fails to start again while players are online.
     name: 'PacketEvents: reload: after /reload a vanished name stays out of other plugins\' commands',
     guard: true, // like the copied tests
     timeout: 300000,
-    run: namesAfterReload(HOOKED, { without: ['ProtocolLib'], extra: [PE_JAR] }),
+    run: namesAfterReload(HOOKED, { without: ['ProtocolLib'], extra: [PE_JAR] }, { online: false }),
   },
   {
     name: 'PacketEvents: the server restarts with PacketEvents and TAB',

@@ -132,7 +132,7 @@ module.exports = [
       await t.place(v, 0, 0); await t.place(o, 0, 3);
       const { spots: [chest], block } = await containerAt(t, v, { blocks: ['chest'] });
       const has = async (where, item, count) =>
-        new RegExp(`count: ${count}$`).test((await t.ask(`execute if items ${where} container.* minecraft:${item}`, /Test (passed|failed)/)).trim());
+        new RegExp(`count: ${count}$`, 'i').test((await t.ask(`execute if items ${where} container.* minecraft:${item}`, /Test (passed|failed)/)).trim());
       const inChest = `block ${chest.x} ${chest.y} ${chest.z}`, onPlayer = `entity ${v.username}`;
       t.cmd(`give ${v.username} minecraft:emerald 5`);
       await t.until(() => v.inventory.items().some(i => i.name === 'emerald'), 3000, 'control: the player has the emeralds');
