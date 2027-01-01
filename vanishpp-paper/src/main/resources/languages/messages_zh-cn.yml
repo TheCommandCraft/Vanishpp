@@ -80,10 +80,10 @@ pickup:
 # --- [ 警告与通知 ] ---
 warnings:
   protocollib-missing-title: '&c⚠ 警告 ⚠'
-  protocollib-missing-subtitle: '&e缺少 ProtocolLib！'
+  packet-library-missing-subtitle: '&e缺少 ProtocolLib 或 PacketEvents！'
   box-top: '&4&l█▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█'
   header: '&c&l 缺少关键依赖'
-  line: '&e 未安装 ProtocolLib。'
+  packet-library-missing-line: '&e 未安装 ProtocolLib 或 PacketEvents。'
   sub: '&c ⚠ 你并未完全隐身！ ⚠'
   box-bottom: '&4&l█▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄█'
   action-blocked-actionbar: '&c&l✖ 操作被阻止：%action%'
@@ -119,6 +119,8 @@ warnings:
   button-dismiss-hover: "&7不再显示此警告"
   button-download-protocollib: "&b&l[ 下载 ProtocolLib ]"
   button-download-protocollib-hover: "&7在 GitHub 打开最新 ProtocolLib 发布页"
+  button-download-packetevents: "&b&l[ 下载 PacketEvents ]"
+  button-download-packetevents-hover: "&7在 GitHub 打开最新 PacketEvents 发布页"
   button-disabled-features: "&e&l[已禁用的功能 ▶]"
   button-disabled-features-hover: "&6&l未安装此插件时禁用的功能："
   button-set-to: "&a&l[设置为 %value%]"
@@ -200,8 +202,8 @@ ignore-warning:
   protocol-denied: '&c权限不足。'
   player-not-found: '&c未找到玩家。'
   console-specify: '&c控制台必须指定玩家。'
-  enabled: '&a你将再次收到 ProtocolLib 警告。'
-  disabled: '&c你将不再收到 ProtocolLib 警告。'
+  enabled: '&a你将再次收到 ProtocolLib/PacketEvents 警告。'
+  disabled: '&c你将不再收到 ProtocolLib/PacketEvents 警告。'
   others-enabled: '&a%player% 将收到警告。'
   others-disabled: '&c%player% 将忽略警告。'
 
@@ -314,7 +316,7 @@ help:
   cmd-vconfig: 实时更改插件设置。
   cmd-vlist: 列出所有隐身玩家。
   cmd-vperms: 管理本地权限。
-  cmd-vignore: 停止 ProtocolLib 警告。
+  cmd-vignore: 停止 ProtocolLib/PacketEvents 警告。
   cmd-vchat: 确认在隐身时发送聊天消息。
   cmd-vreload: 重载插件配置。
 

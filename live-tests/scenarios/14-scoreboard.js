@@ -4,12 +4,19 @@
 // server's main scoreboard instead, so that board was gone until the other plugin was reloaded (RFer's report).
 // Checked on the sidebar the client shows.
 
+const fs = require('fs');
+const path = require('path');
+
 const sidebar = bot => bot.scoreboard?.sidebar?.name ?? 'none';
 
 async function ownBoard(t, bot) {
   await t.ask(`ltprobe board ${bot.username}`, /LTPROBE board .* set/, 3000);
   await t.until(() => sidebar(bot) === 'ltboard', 5000, `control: the client to show its own board (shows ${sidebar(bot)})`);
 }
+
+/** The plain text of a chat component from a packet, as JSON or as NBT. */
+const textOf = component => [...JSON.stringify(component ?? '').replace(/\\"/g, '"')
+  .matchAll(/"text":(?:\{"type":"string","value":)?"([^"]*)"/g)].map(m => m[1]).join('');
 
 module.exports = [
   {
@@ -38,6 +45,42 @@ module.exports = [
       await t.until(() => sidebar(v) === 'vanishpp', 5000, `the vanish scoreboard after /vsb on (shows ${sidebar(v)})`);
       await t.vanish(v, false);
       await t.until(() => sidebar(v) === 'ltboard', 5000, `the player's own board after unvanishing (shows ${sidebar(v)})`);
+    },
+  },
+  {
+    name: 'scoreboard: the coordinates follow a walking player through their movement packets, not only through the timer',
+    timeout: 90000,
+    async run(t) {
+      const file = path.join(t.server.dir, 'plugins', 'Vanishpp', 'scoreboards.yml');
+      const original = fs.readFileSync(file, 'utf8');
+      const settings = async text => { fs.writeFileSync(file, text); await t.ask('vanishreload', /reloaded successfully/i, 10000); };
+      const slowTimer = original.replace(/^update-interval:.*$/m, 'update-interval: 6000');
+      const [v] = await t.bots(1);
+      await t.op(v);
+      await t.place(v, 0, -6);
+      let shown;
+      t.listen(v, 'teams', p => { const at = textOf(p.prefix).match(/X (-?\d+) +Y (-?\d+) +Z (-?\d+)/); if (at) shown = Number(at[3]); });
+      const z = () => Math.floor(v.entity.position.z);
+      const walk = async () => {
+        const from = v.entity.position.z;
+        v.setControlState('forward', true);
+        await t.until(() => Math.abs(v.entity.position.z - from) >= 3, 5000, 'control: the player walks');
+        v.setControlState('forward', false);
+      };
+      try {
+        await settings(slowTimer.replace(/^movement-update:.*$/m, 'movement-update: false'));
+        await t.vanish(v);
+        await t.until(() => shown !== undefined, 5000, 'control: the board shows the coordinates');
+        await walk();
+        await t.wait(2000);
+        t.check(shown !== z(), 'control: with movement-update off the slow timer should leave the old coordinates');
+        await settings(slowTimer);
+        await walk();
+        await t.until(() => shown === z(), 5000, `the board to show where the player walked (shows ${shown}, is at ${z()})`);
+      } finally {
+        v.setControlState('forward', false);
+        await settings(original);
+      }
     },
   },
   {

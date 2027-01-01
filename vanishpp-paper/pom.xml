@@ -54,6 +54,14 @@
                         <plugin.jar>${project.build.directory}/${project.build.finalName}.jar</plugin.jar>
                     </systemPropertyVariables>
                     <argLine>--add-opens java.base/java.lang=ALL-UNNAMED</argLine>
+                    <!-- Last on the classpath: the PacketEvents plugin brings the Adventure classes that Paper 1.21 lacks. -->
+                    <additionalClasspathDependencies>
+                        <additionalClasspathDependency>
+                            <groupId>net.kyori</groupId>
+                            <artifactId>adventure-api</artifactId>
+                            <version>4.26.1</version>
+                        </additionalClasspathDependency>
+                    </additionalClasspathDependencies>
                 </configuration>
                 <executions>
                     <execution>
@@ -101,6 +109,14 @@
                     <artifactId>spigot-api</artifactId>
                 </exclusion>
             </exclusions>
+        </dependency>
+
+        <!-- PacketEvents (the plugin, never shaded) -->
+        <dependency>
+            <groupId>com.github.retrooper</groupId>
+            <artifactId>packetevents-spigot</artifactId>
+            <version>2.15.1</version>
+            <scope>provided</scope>
         </dependency>
 
         <!-- PlaceholderAPI -->

@@ -8,8 +8,8 @@ import java.util.function.Predicate;
 
 /**
  * Pure decision logic for scrubbing {@code PLAYER_INFO}/{@code PLAYER_INFO_UPDATE} packets,
- * extracted out of {@link ProtocolLibManager} so it can be unit-tested without a real
- * ProtocolLib {@code PacketEvent}/{@code PlayerInfoData}.
+ * shared by {@link ProtocolLibManager} and {@link PacketEventsManager} and unit-tested without
+ * either library's packet types.
  *
  * <p>This is a backstop against Bukkit's {@code hidePlayer()} being a one-shot removal at the
  * moment visibility changes: it does not stop a later {@code PLAYER_INFO} packet - from

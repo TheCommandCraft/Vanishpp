@@ -86,7 +86,7 @@ public class ConfigGUI implements Listener {
         if (!(event.getWhoClicked() instanceof Player player)) return;
         UUID uuid = player.getUniqueId();
 
-        if (inventories.get(uuid) != event.getView().getTopInventory()) return;
+        if (inventories.get(uuid) != event.getInventory()) return;
         event.setCancelled(true);
 
         // Re-check permission in case player lost it while GUI was open
@@ -287,7 +287,7 @@ public class ConfigGUI implements Listener {
 
     @EventHandler
     public void onDrag(InventoryDragEvent event) {
-        if (inventories.get(event.getWhoClicked().getUniqueId()) == event.getView().getTopInventory())
+        if (inventories.get(event.getWhoClicked().getUniqueId()) == event.getInventory())
             event.setCancelled(true);
     }
 

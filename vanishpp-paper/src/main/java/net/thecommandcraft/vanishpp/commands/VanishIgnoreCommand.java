@@ -53,13 +53,13 @@ public class VanishIgnoreCommand implements CommandExecutor, TabCompleter {
 
         if (plugin.isWarningIgnored(target)) {
             plugin.setWarningIgnored(target, false);
-            plugin.getMessageManager().sendMessage(target, "<green>You will now receive ProtocolLib warnings again.");
+            plugin.getMessageManager().sendMessage(target, "<green>You will now receive ProtocolLib/PacketEvents warnings again.");
             if (!target.equals(sender))
                 plugin.getMessageManager().sendMessage(sender,
                         "<green>" + target.getName() + " will receive warnings.");
         } else {
             plugin.setWarningIgnored(target, true);
-            plugin.getMessageManager().sendMessage(target, "<red>You will no longer receive ProtocolLib warnings.");
+            plugin.getMessageManager().sendMessage(target, "<red>You will no longer receive ProtocolLib/PacketEvents warnings.");
             if (!target.equals(sender))
                 plugin.getMessageManager().sendMessage(sender, "<red>" + target.getName() + " will ignore warnings.");
         }

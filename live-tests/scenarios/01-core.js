@@ -45,6 +45,24 @@ module.exports = [
     },
   },
   {
+    name: 'staff see a vanished player glow and not invisible, and the glow ends with the vanish',
+    async run(t) {
+      const [v, s] = await t.bots(2);
+      await t.op(s);
+      await t.place(v, 0, 0); await t.place(s, 3, 0);
+      const GLOWING = 0x40, INVISIBLE = 0x20;
+      const flags = () => playerEntity(s, v.username)?.metadata?.[0] ?? 0;
+      await t.until(() => playerEntity(s, v.username), 5000, 'control: staff see the player');
+      t.check(!(flags() & GLOWING), 'control: the player should not glow before vanishing');
+      await t.vanish(v);
+      await t.until(() => playerEntity(s, v.username) && flags() & GLOWING, 5000, 'the vanished player to glow for staff');
+      await t.wait(1500);
+      t.check(flags() & GLOWING && !(flags() & INVISIBLE), `the vanished player should keep glowing and be visible, flags ${flags()}`);
+      await t.vanish(v, false);
+      await t.until(() => playerEntity(s, v.username) && !(flags() & GLOWING), 5000, `the glow to end after unvanishing (flags ${flags()})`);
+    },
+  },
+  {
     name: 'fake quit and fake join messages are broadcast to normal players',
     async run(t) {
       const [v, o] = await t.bots(2);

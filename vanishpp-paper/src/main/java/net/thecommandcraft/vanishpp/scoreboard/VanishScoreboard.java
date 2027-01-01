@@ -38,7 +38,8 @@ public class VanishScoreboard {
 
     // Movement-triggered update state
     private final Map<UUID, Long> movementCooldowns = new ConcurrentHashMap<>();
-    private ScoreboardMovementListener movementListener;
+    /** Takes the movement packet listener out again; null when there is none. */
+    private Runnable stopMovementListener;
     // Epoch-based cancellation: incrementing taskEpoch makes the previous timer runnable a no-op.
     private volatile int taskEpoch = 0;
     private boolean timerRunning = false;
@@ -182,24 +183,38 @@ public class VanishScoreboard {
     private void registerMovementListener() {
         if (!plugin.getVanishScheduler().supportsScoreboards()) return;
         // Remove stale listener before re-adding
-        if (movementListener != null) {
-            movementListener.unregister();
-            movementListener = null;
+        if (stopMovementListener != null) {
+            stopMovementListener.run();
+            stopMovementListener = null;
         }
-        if (!plugin.hasProtocolLib()) return;
+        if (!plugin.hasPacketHook()) return;
         if (!plugin.getScoreboardConfig().getBoolean("movement-update", true)) return;
 
         long cooldownMs = plugin.getScoreboardConfig().getLong("movement-cooldown", 100);
-        movementListener = new ScoreboardMovementListener(plugin, boards, movementCooldowns, cooldownMs, this::tick);
+        if (plugin.hasProtocolLib())
+            stopMovementListener = new ScoreboardMovementListener(plugin, boards, movementCooldowns, cooldownMs, this::tick)::unregister;
+        else
+            stopMovementListener = new PacketEventsMovementListener(player -> onMove(player, cooldownMs))::unregister;
+    }
+
+    /** Called on a network thread for every movement packet; the board itself is updated on the player's own thread. */
+    private void onMove(Player player, long cooldownMs) {
+        UUID uuid = player.getUniqueId();
+        if (!boards.containsKey(uuid)) return;
+        long now = System.currentTimeMillis();
+        Long last = movementCooldowns.get(uuid);
+        if (last != null && now - last < cooldownMs) return;
+        movementCooldowns.put(uuid, now);
+        plugin.getVanishScheduler().runEntityNow(player, () -> { if (player.isOnline()) tick(player); });
     }
 
     public void shutdown() {
         cancelTimer.run();
         taskEpoch++; // invalidate running timer task
         timerRunning = false;
-        if (movementListener != null) {
-            movementListener.unregister();
-            movementListener = null;
+        if (stopMovementListener != null) {
+            stopMovementListener.run();
+            stopMovementListener = null;
         }
         for (UUID uuid : new ArrayList<>(boards.keySet())) {
             Player p = Bukkit.getPlayer(uuid);

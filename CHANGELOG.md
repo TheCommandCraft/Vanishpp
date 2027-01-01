@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [Unreleased]
+
+**Priority:** feature
+
+### Added
+- **PacketEvents works in place of ProtocolLib.** Everything Vanish++ does through ProtocolLib now also works with the PacketEvents plugin (2.15.1 or newer): name completion in other plugins' commands, the staff glow, silent containers, the sleep count and the rest. Install either one. With both, Vanish++ keeps using ProtocolLib, and nothing changes for servers that already have it.
+
+### Changed
+- **The missing-dependency warning only shows when neither ProtocolLib nor PacketEvents is installed**, and it names and links both.
+
+### Fixed
+- **A barrel opened silently could still be heard.** Barrels sound from their open side, so facing up, south or east the sound counted as coming from the next block.
+- **Closing a silent container could hold back a sound or lid movement from the player who had it open.**
+- **Every click in an inventory logged an error on Paper 1.20.6**, and the `/vconfig` and rules menus did not react.
+
 ## [1.2.4] - 2026-12-13
 
 **Priority:** feature

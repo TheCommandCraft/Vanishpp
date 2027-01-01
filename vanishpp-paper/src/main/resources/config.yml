@@ -59,8 +59,8 @@ vanish-appearance:
   adjust-server-list: true
 
   # If true, staff with vanishpp.see will see a glowing outline around vanished players.
-  # The glow is injected per-packet via ProtocolLib and is invisible to non-staff.
-  # Requires ProtocolLib.
+  # The glow is injected per-packet via ProtocolLib or PacketEvents and is invisible to non-staff.
+  # Requires ProtocolLib or PacketEvents.
   staff-glow: true
 
 # --- [ SPECTATOR MODE ] ---

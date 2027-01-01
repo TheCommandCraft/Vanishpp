@@ -75,10 +75,10 @@ pickup:
 # --- [ WARNINGS & NOTIFICATIONS ] ---
 warnings:
   protocollib-missing-title: "&c⚠ WARNING ⚠"
-  protocollib-missing-subtitle: "&eProtocolLib Missing!"
+  packet-library-missing-subtitle: "&eProtocolLib or PacketEvents Missing!"
   box-top: "&4&l█▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀█"
   header: "&c&l CRITICAL DEPENDENCY MISSING"
-  line: "&e ProtocolLib is NOT installed."
+  packet-library-missing-line: "&e ProtocolLib or PacketEvents is NOT installed."
   sub: "&c ⚠ YOU ARE NOT FULLY HIDDEN! ⚠"
   box-bottom: "&4&l█▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄█"
   action-blocked-actionbar: "&c&l✖ Action Blocked: %action%"
@@ -114,6 +114,8 @@ warnings:
   button-dismiss-hover: "&7Stop seeing this warning"
   button-download-protocollib: "&b&l[ Download ProtocolLib ]"
   button-download-protocollib-hover: "&7Opens the latest ProtocolLib release on GitHub"
+  button-download-packetevents: "&b&l[ Download PacketEvents ]"
+  button-download-packetevents-hover: "&7Opens the latest PacketEvents release on GitHub"
   button-disabled-features: "&e&l[Disabled Features ▶]"
   button-disabled-features-hover: "&6&lFeatures disabled without this plugin:"
   button-set-to: "&a&l[Set to %value%]"
@@ -195,8 +197,8 @@ ignore-warning:
   protocol-denied: "&cPermission denied."
   player-not-found: "&cPlayer not found."
   console-specify: "&cConsole must specify a player."
-  enabled: "&aYou will now receive ProtocolLib warnings again."
-  disabled: "&cYou will no longer receive ProtocolLib warnings."
+  enabled: "&aYou will now receive ProtocolLib/PacketEvents warnings again."
+  disabled: "&cYou will no longer receive ProtocolLib/PacketEvents warnings."
   others-enabled: "&a%player% will receive warnings."
   others-disabled: "&c%player% will ignore warnings."
 
@@ -309,7 +311,7 @@ help:
   cmd-vconfig: "Change plugin settings live."
   cmd-vlist: "List all vanished players."
   cmd-vperms: "Manage local permissions."
-  cmd-vignore: "Stop ProtocolLib warnings."
+  cmd-vignore: "Stop ProtocolLib/PacketEvents warnings."
   cmd-vchat: "Confirm sending chat while vanished."
   cmd-vreload: "Reload plugin configuration."
 

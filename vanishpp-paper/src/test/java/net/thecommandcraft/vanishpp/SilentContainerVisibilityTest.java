@@ -97,6 +97,32 @@ class SilentContainerVisibilityTest {
         assertEquals(2, plugin.silentlyOpenedBlocks.size(), "silent container positions must include the world");
     }
 
+    /** Packets are filtered on other threads: whoever opens a container always gets their own packets about it. */
+    @Test
+    void theViewerIsNeverHeldBackWhileTheirSessionEnds() throws Exception {
+        Block chest = server.addSimpleWorld("race").getBlockAt(3, 64, 7);
+        chest.setType(Material.BARREL);
+        var sessions = new net.thecommandcraft.vanishpp.utils.SilentContainerSessions();
+        UUID viewer = player.getUniqueId(), other = UUID.randomUUID(), world = chest.getWorld().getUID();
+        String key = net.thecommandcraft.vanishpp.utils.SilentContainerSessions.key(chest);
+        var running = new java.util.concurrent.atomic.AtomicBoolean(true);
+        var heldBack = new java.util.concurrent.atomic.AtomicInteger();
+        var suppressed = new java.util.concurrent.atomic.AtomicInteger();
+        Thread network = new Thread(() -> {
+            while (running.get()) {
+                if (sessions.suppress(viewer, world, 3, 64, 7)) heldBack.incrementAndGet();
+                if (sessions.suppress(other, world, 3, 64, 7)) suppressed.incrementAndGet();
+            }
+        });
+        network.start();
+        for (int i = 0; i < 200_000; i++) sessions.retire(sessions.open(viewer, Set.of(key), chest));
+        running.set(false);
+        network.join();
+        assertTrue(suppressed.get() > 0, "control: the reader sees the container while it is open");
+        assertEquals(0, heldBack.get(), "the viewer's own packets were held back");
+        assertTrue(sessions.blocks().isEmpty());
+    }
+
     private void open(Block chest) {
         listener.onInteract(new PlayerInteractEvent(player, Action.RIGHT_CLICK_BLOCK, null, chest,
                 BlockFace.UP, EquipmentSlot.HAND));

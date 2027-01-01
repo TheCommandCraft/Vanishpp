@@ -38,7 +38,7 @@ public class ConfigManager {
 
     // Appearance
     public String vanishTabPrefix, vanishNametagPrefix, actionBarText, vanishedPlayerFormat;
-    public boolean actionBarEnabled, adjustServerListCount, hideFromServerList, hideFromTabList;
+    public volatile boolean actionBarEnabled, adjustServerListCount, hideFromServerList, hideFromTabList;
 
     // Effects
     public boolean hideRealQuit, hideRealJoin, broadcastFakeQuit, broadcastFakeJoin, disableBlockTriggering;
@@ -50,7 +50,7 @@ public class ConfigManager {
     public boolean preventAccidentalChat, godMode, preventPotions, disableFlyOnUnvanish, invseeShiftClick;
 
     // Appearance extras
-    public boolean staffGlowEnabled;
+    public volatile boolean staffGlowEnabled;
 
     // Spectator mode
     public boolean vanishGamemodesEnabled;
@@ -59,7 +59,7 @@ public class ConfigManager {
     // Hooks & System
     /** hooks.simple-voice-chat.enabled is "auto": admins get a one-time notice once Simple Voice Chat is found. */
     public boolean voiceChatAuto;
-    public boolean voiceChatEnabled, voiceChatVanishedHearOthers, layeredPermsEnabled, updateCheckerEnabled;
+    public volatile boolean voiceChatEnabled, voiceChatVanishedHearOthers, layeredPermsEnabled, updateCheckerEnabled;
     public boolean updateCheckerShowBeta, updateCheckerShowAlpha;
     /** Lowest update priority that is announced in game and loudly in the console. */
     public net.thecommandcraft.vanishpp.common.update.UpdatePriority updateNotifyLevel =

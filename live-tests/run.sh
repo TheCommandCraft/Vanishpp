@@ -13,6 +13,10 @@ DEFAULT_MC=1.21.11
 PL_VERSION=5.4.0
 PL_SHA256=ee2e7ab9b5386f2d103081c4d108e61b1035df2ca692b53d6e2409fb1f5caccf
 PL_URL="https://github.com/dmulloy2/ProtocolLib/releases/download/$PL_VERSION/ProtocolLib.jar"
+# PacketEvents: only for the scenario that runs without ProtocolLib and with PacketEvents (19-packetevents).
+PE_VERSION=2.15.1
+PE_SHA256=7574f06ce5bbe2fc6c342c220465eeba4bae95b1aa9765d7ae2c636f370ddd53
+PE_URL="https://github.com/retrooper/packetevents/releases/download/v$PE_VERSION/packetevents-spigot-$PE_VERSION.jar"
 # ViaVersion + ViaBackwards (issue #37): lets the tests join with older client versions.
 VIA_VERSION=5.12.1
 VIA_SHA256=551265afd892e78bb869162e08b4fdd151c518e245fce60af36b0603ad695d76
@@ -79,6 +83,7 @@ fetch() { # url sha256 file
 mkdir -p .cache .work
 fetch "$PAPER_URL" "$PAPER_SHA256" ".cache/paper-$PAPER_VERSION-$PAPER_BUILD.jar"
 fetch "$PL_URL" "$PL_SHA256" ".cache/ProtocolLib-$PL_VERSION.jar"
+fetch "$PE_URL" "$PE_SHA256" ".cache/packetevents-spigot-$PE_VERSION.jar"
 fetch "$VIA_URL" "$VIA_SHA256" ".cache/ViaVersion-$VIA_VERSION.jar"
 fetch "$VIAB_URL" "$VIAB_SHA256" ".cache/ViaBackwards-$VIA_VERSION.jar"
 fetch "$TAB_URL" "$TAB_SHA256" ".cache/TAB-$TAB_VERSION.jar"

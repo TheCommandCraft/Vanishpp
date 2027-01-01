@@ -8,6 +8,7 @@ const P = 'vanishpp-paper/src/main/java/net/thecommandcraft/vanishpp/';
 const MAIN = P + 'Vanishpp.java';
 const LISTENER = P + 'listeners/PlayerListener.java';
 const PLM = P + 'hooks/ProtocolLibManager.java';
+const SLEEP = P + 'hooks/SleepStatusPolicy.java';
 const HIDER = P + 'utils/PluginHider.java';
 const PERMS = P + 'config/PermissionManager.java';
 const VCONFIG = P + 'commands/VanishConfigCommand.java';
@@ -17,6 +18,7 @@ const DMODEL = P + 'decor/DecorationModel.java';
 const DNMS = P + 'decor/NmsPackets.java';
 const VSB = P + 'scoreboard/VanishScoreboard.java';
 const MIRROR = P + 'scoreboard/ScoreboardMirror.java';
+const MOVES = P + 'scoreboard/ScoreboardMovementListener.java';
 const on = id => `net.thecommandcraft.vanishpp.LiveTestMutant.on("${id}")`;
 
 const mutants = [
@@ -35,16 +37,22 @@ const mutants = [
   { id: 'everyone-sees', what: 'every player is allowed to see vanished players', tests: ['disappears from the world', 'does not see a vanished player'] },
   { id: 'staff-blind', what: 'staff can no longer see vanished players', tests: ['staff with vanishpp.see'] },
   { id: 'fake-messages', what: 'fake join/quit messages are never sent', tests: ['fake quit and fake join'] },
-  { id: 'tab-complete-scrub', what: "the tab-complete scrubber keeps every name, also in other plugins' commands", tests: ['tab-complete'] },
+  { id: 'tab-complete-scrub', what: "the tab-complete scrubber keeps every name, also in other plugins' commands", tests: ['tab-complete', '13-uninstall: reload: after /reload a vanished name'] },
   { id: 'server-list-count', what: 'the server list count includes vanished players', tests: ['server list'] },
   { id: 'server-list-sample', what: 'the server list sample keeps vanished players', tests: ['server list'] },
   { id: 'night-vision-removal', what: 'unvanish goes back to the old 1-tick night vision trick', tests: ['night vision:'] },
   { id: 'night-vision-restore', what: "the player's own night vision is not given back after unvanish", tests: ['night vision:'] },
   { id: 'sleep-bar', what: 'the sleep action bar is no longer corrected', tests: ['sleep bar'] },
   { id: 'sleep-ignored', what: 'vanished players are not marked sleeping-ignored, so they block the night skip', tests: ['sleep bar'] },
-  { id: 'chest-vanilla-open', what: 'containers open the vanilla way while vanished', tests: ['opening a chest'] },
-  { id: 'chest-lid', what: 'chest lid animations are not suppressed', tests: ['opening a chest'] },
-  { id: 'chest-sound', what: 'chest sounds are not suppressed', tests: ['opening a chest'] },
+  { id: 'chest-vanilla-open', what: 'containers open the vanilla way while vanished', tests: ['03-chests-pickup: opening a'] },
+  { id: 'chest-lid', what: 'chest lid animations are not suppressed', tests: ['03-chests-pickup: opening a'] },
+  { id: 'chest-sound', what: 'chest sounds are not suppressed', tests: ['03-chests-pickup: opening a'] },
+  { id: 'chest-other-half', what: 'only the clicked half of a double chest is silent', tests: ['03-chests-pickup: opening a double chest'] },
+  { id: 'barrel-state', what: 'others see the barrel open', tests: ['03-chests-pickup: opening a barrel'] },
+  { id: 'chest-snapshot', what: 'silent chests open a copy, so moved items stay where they were', tests: ['03-chests-pickup: a vanished player moves items'] },
+  { id: 'staff-no-glow', what: 'vanished players do not glow for staff', tests: ['01-core: staff see a vanished player glow'] },
+  { id: 'glow-stays-invisible', what: 'staff get the invisible flag of a vanished player', tests: ['01-core: staff see a vanished player glow'] },
+  { id: 'board-ignores-moves', what: 'the scoreboard coordinates wait for the timer', tests: ['14-scoreboard: scoreboard: the coordinates'] },
   { id: 'pickup-allowed', what: 'vanished players pick up items with can_pickup_items off', tests: ['pick up items'] },
   { id: 'pickup-rule-ignored', what: 'can_pickup_items on still blocks pickup', tests: ['pick up items'] },
   { id: 'mob-targeting', what: 'mobs may target vanished players (damage is still cancelled)', tests: ['hostile mobs never target'] },
@@ -185,10 +193,23 @@ const edits = [
   { file: MAIN, find: '            player.removePotionEffect(PotionEffectType.NIGHT_VISION);\n',
     replace: `            if (${on('night-vision-removal')}) player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 1, 0, false, false), true);\n            else player.removePotionEffect(PotionEffectType.NIGHT_VISION);\n` },
   { file: MAIN, find: '            if (restorePreNV) {', replace: `            if (restorePreNV && !${on('night-vision-restore')}) {` },
-  { file: PLM, find: '        if (vanishedCount <= 0)\n            return null;', replace: `        if (vanishedCount <= 0 || ${on('sleep-bar')})\n            return null;` },
+  { file: SLEEP, find: '        if (vanishedCount <= 0)\n            return null;', replace: `        if (vanishedCount <= 0 || ${on('sleep-bar')})\n            return null;` },
   { file: MAIN, find: '        try {\n            player.setSleepingIgnored(true);\n        } catch (Throwable ignored) {\n        }',
     replace: `        try {\n            if (!${on('sleep-ignored')}) player.setSleepingIgnored(true);\n        } catch (Throwable ignored) {\n        }` },
   { file: LISTENER, find: '        if (!isContainer) return;', replace: `        if (!isContainer || ${on('chest-vanilla-open')}) return;` },
+  { file: LISTENER, find: '            if (block.getState() instanceof Chest chestState\n', replace: `            if (!${on('chest-other-half')} && block.getState() instanceof Chest chestState\n` },
+  { file: LISTENER, find: 'if (player.openInventory(c.getInventory()) == null) {',
+    replace: `if (player.openInventory(${on('chest-snapshot')} ? c.getSnapshotInventory() : c.getInventory()) == null) {` },
+  { file: PLM, find: '                            if (closed != null && packet.getBlockData()',
+    replace: `                            if (!${on('barrel-state')} && closed != null && packet.getBlockData()` },
+  { file: PLM, find: '                                if (closed != null && data[i]',
+    replace: `                                if (!${on('barrel-state')} && closed != null && data[i]` },
+  { file: PLM, find: 'boolean staffGlow = ProtocolLibManager.this.plugin.getConfigManager().staffGlowEnabled;',
+    replace: `boolean staffGlow = ProtocolLibManager.this.plugin.getConfigManager().staffGlowEnabled && !${on('staff-no-glow')};` },
+  { file: PLM, find: '        if (!ProtocolLibManager.this.plugin.getConfigManager().staffGlowEnabled) return;',
+    replace: `        if (!ProtocolLibManager.this.plugin.getConfigManager().staffGlowEnabled || ${on('staff-no-glow')}) return;` },
+  { file: PLM, find: '                            b = (byte) (b & ~0x20);', replace: `                            b = (byte) (${on('glow-stays-invisible')} ? b | 0x20 : b & ~0x20);` },
+  { file: MOVES, find: '                if (!boards.containsKey(uuid)) return;', replace: `                if (!boards.containsKey(uuid) || ${on('board-ignores-moves')}) return;` },
   { file: PLM, find: 'pos.getX(), pos.getY(), pos.getZ()))\n                        event.setCancelled(true);',
     replace: `pos.getX(), pos.getY(), pos.getZ()))\n                        if (!${on('chest-lid')}) event.setCancelled(true);` },
   { file: PLM, find: 'if (matchesSilentBlock(event.getPacket(), observer))\n                    event.setCancelled(true);',

@@ -41,7 +41,7 @@ Most plugins just hide you visually. Vanish++ removes you physically.
 <summary><b>Deep Protocol Invisibility (Packet-Level)</b></summary>
 <br>
 
-Hooks directly into the server protocol to scrub your existence from clients. *(Requires ProtocolLib)*
+Hooks directly into the server protocol to scrub your existence from clients. *(Requires ProtocolLib or PacketEvents)*
 
 - **Nuclear Tab-Completion Scrubbing:** Tab-completing your name in chat, vanilla commands, or plugin commands returns nothing.
 - **Server List Hiding:** Player count is mathematically adjusted. If you're the only one online, the server shows 0/20.
@@ -72,7 +72,7 @@ Hooks directly into the server protocol to scrub your existence from clients. *(
 <br>
 
 - **Spectator Quick-Switch:** Double-tap Shift while vanished to enter Spectator mode instantly. Requires `vanishpp.spectator`.
-- **Vanish Scoreboard (`/vscoreboard`):** Fully configurable sidebar scoreboard showing world, TPS, player counts, real-time coordinates, direction, biome, ping, health, food, armor, time, date, and more. `%time%`/`%date%` respect `timezone` (IANA ID or `"default"` for server time) and `timezone-offset-hours` in `scoreboards.yml`. Coordinates refresh on movement via ProtocolLib packet listening. Supports all built-in placeholders plus full PlaceholderAPI.
+- **Vanish Scoreboard (`/vscoreboard`):** Fully configurable sidebar scoreboard showing world, TPS, player counts, real-time coordinates, direction, biome, ping, health, food, armor, time, date, and more. `%time%`/`%date%` respect `timezone` (IANA ID or `"default"` for server time) and `timezone-offset-hours` in `scoreboards.yml`. Coordinates refresh on movement via ProtocolLib or PacketEvents packet listening. Supports all built-in placeholders plus full PlaceholderAPI.
 - **Live Config Editor (`/vconfig`):** Edit any setting in `config.yml` directly in-game. Command completion requires `vanishpp.config` and never suggests database passwords, webhook authorization values, or webhook URLs. Applying local settings network-wide with `/vack apply_proxy` also requires `vanishpp.config`; dismissing notifications does not.
 - **Personal Rules System (`/vrules`):** Per-player toggles for block breaking, entity interaction, chat confirmation, item pickup, mob targeting, and more.
 - **Async Data Persistence:** Ordered state writes run asynchronously and are drained during clean shutdown. Completed writes survive restarts.
@@ -167,7 +167,7 @@ On Folia, entity visibility and supported packet filtering remain active. Scoreb
 **Requirements:**
 - Java 21
 - Paper 1.20.6+ (or a compatible fork)
-- ProtocolLib 5.3.0+ *(highly recommended — required for stealth features)*
+- ProtocolLib 5.3.0+ or [PacketEvents](https://github.com/retrooper/packetevents) 2.15.1+ *(highly recommended — one of them is required for stealth features; with both, ProtocolLib is used)*
 
 **Supported platforms:**
 
@@ -199,7 +199,7 @@ The Velocity companion persists vanish and explicit unvanish decisions in `state
 1. Download the latest release from [Modrinth](https://modrinth.com/plugin/vanish-plus-plus)
 2. Place `vanishpp-x.x.x.jar` in your server's `plugins/` folder
 3. Start or restart your server
-4. *(Optional)* Install ProtocolLib for full stealth feature support
+4. *(Optional)* Install ProtocolLib or PacketEvents for full stealth feature support
 
 No configuration required to get started. Run `/vhelp` in-game to explore.
 

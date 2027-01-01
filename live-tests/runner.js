@@ -62,6 +62,8 @@ class Pool {
     bot.on('message', m => bot.chatLog.push(m.toString()));
     bot.chatJson = [];
     bot.on('message', m => bot.chatJson.push(m.json));
+    bot.subtitles = [];
+    bot._client.on('set_title_subtitle', p => bot.subtitles.push(JSON.stringify(p.text)));
     bot.on('actionBar', m => bot.actionBars.push(JSON.stringify(m.json ?? m)));
     // Raw chat packets too: mineflayer's text drops the decoration plugins add with a renderer.
     for (const p of ['player_chat', 'system_chat', 'profileless_chat'])
@@ -118,7 +120,7 @@ class Pool {
     for (const bot of bots) {
       if (!this.alive(bot)) continue;
       const name = bot.username;
-      for (const fn of bot.testListeners || []) bot._client.removeListener(fn.event, fn);
+      for (const { event, fn } of bot.testListeners || []) bot._client.removeListener(event, fn);
       bot.testListeners = [];
       if ((await this.state(name)).vanished === 'true') {
         s.cmd(`vanish ${name}`);
@@ -207,8 +209,7 @@ function makeContext(server, pool, area, used, configChanges, extras) {
     },
     /** Listens to a raw client packet for this test only; removed again by the reset. */
     listen(bot, event, fn) {
-      fn.event = event;
-      (bot.testListeners ||= []).push(fn);
+      (bot.testListeners ||= []).push({ event, fn });
       bot._client.on(event, fn);
     },
     /** Teleports a bot to an offset inside this test's area and waits until its client is there. */
@@ -309,7 +310,9 @@ async function main() {
   if (!paper || !helper || plugins.length === 0) throw new Error('need --paper <jar>, --helper <jar> and at least one --plugin <jar>');
   const files = fs.readdirSync(path.join(__dirname, 'scenarios')).filter(f => f.endsWith('.js')).sort();
   const all = files.flatMap(f => require(path.join(__dirname, 'scenarios', f)).map(t => ({ ...t, file: f })));
-  const tests = all.filter(t => !only || label(t).includes(only));
+  // A file's restarts (setup: true) run whenever one of its other tests does, so --only never tests the wrong server.
+  const picked = t => !only || label(t).includes(only);
+  const tests = all.filter(t => picked(t) || (t.setup && all.some(o => o.file === t.file && !o.setup && picked(o))));
 
   const server = new Server({
     dir: path.join(__dirname, '.work', 'server-' + VERSION), java: opt('java', 'java'), paperJar: paper,
@@ -355,7 +358,7 @@ async function main() {
       const toggle = path.join(server.dir, 'livetest-mutant.txt');
       console.log(`\nMutants${SHARDS > 1 ? ` (shard ${SHARD}/${SHARDS}: ${mutants.length})` : ''}: each one breaks one feature; its tests must fail.`);
       for (const m of mutants) {
-        const mine = all.filter(t => m.tests.some(x => label(t).includes(x)));
+        const mine = all.filter(t => !t.guard && m.tests.some(x => label(t).includes(x)));
         if (!mine.length) { mutantResults.push({ m, verdict: 'ERROR', detail: 'no test matches ' + JSON.stringify(m.tests) }); continue; }
         const ack = server.waitFor(new RegExp(`LTMUTANT active=${m.id}$`), 5000);
         fs.writeFileSync(toggle, m.id);

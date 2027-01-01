@@ -78,7 +78,7 @@ public class StartupChecker {
      */
     public List<Warning> run() {
         List<Warning> warnings = new ArrayList<>();
-        checkProtocolLib(warnings);
+        checkPacketLibrary(warnings);
         // No voice chat check: the hook is on by default and simply does nothing until Simple Voice Chat is installed.
         checkEssentials(warnings);
         checkPapi(warnings);
@@ -89,26 +89,27 @@ public class StartupChecker {
     // Individual checks
     // -------------------------------------------------------------------------
 
-    private static final String PROTOCOLLIB_FEATURES =
+    public static final String PACKETEVENTS_URL = "https://github.com/retrooper/packetevents/releases/latest";
+
+    private static final String PACKET_LIBRARY_FEATURES =
             "• Tab-complete scrubbing — vanished names hidden\n"
             + "  from non-staff's /tab suggestions\n"
             + "• Entity packet filtering — movement, animations,\n"
             + "  equipment, effects blocked for non-staff\n"
             + "• Ghost-proof spawning — spawn packets suppressed\n"
             + "  so vanished players never render client-side\n"
-            + "• Server list count — vanished players excluded\n"
-            + "  from the displayed online count\n"
             + "• Silent chests — lid animations & sounds\n"
             + "  suppressed when opening silently\n"
             + "• Staff glow — glowing outline shown to staff\n"
             + "  so they can spot vanished players easily";
 
-    private void checkProtocolLib(List<Warning> warnings) {
-        if (Bukkit.getPluginManager().getPlugin("ProtocolLib") != null) return;
+    private void checkPacketLibrary(List<Warning> warnings) {
+        if (Bukkit.getPluginManager().getPlugin("ProtocolLib") != null
+                || Bukkit.getPluginManager().getPlugin("packetevents") != null) return;
         warnings.add(Warning.pluginInstallWithFeatures(
-                "ProtocolLib is NOT installed. Several advanced vanish features are disabled.",
+                "ProtocolLib or PacketEvents is NOT installed. Several advanced vanish features are disabled.",
                 "https://github.com/dmulloy2/ProtocolLib/releases/latest",
-                PROTOCOLLIB_FEATURES));
+                PACKET_LIBRARY_FEATURES));
     }
 
     private void checkEssentials(List<Warning> warnings) {
